@@ -701,7 +701,7 @@ def interior_lights(resolved: dict) -> int:
         lamp = bpy.data.lights.new(f"Interior_{p['id']}", "AREA")
         lamp.shape = "DISK"
         lamp.size = 1.2
-        lamp.energy = 70.0
+        lamp.energy = 25.0  # daylight still wins: from outside the rooms read darker than the hill, as they photograph
         lamp.color = (1.0, 0.71, 0.43)
         ob = bpy.data.objects.new(lamp.name, lamp)
         ob.location = (x, y, z - 1.0)

@@ -106,3 +106,26 @@ def test_plant_recipes_cover_every_kind():
     r = web.plant_recipes()
     assert set(r) >= {"tree", "shrub", "rock", "grass"}
     assert all(isinstance(v, int) for v in r.values())
+
+
+def test_text_copy_for_hosts_that_serve_only_web_types(tmp_path):
+    """Binaries go as base64 text the viewer can decode; the rest as they
+    are; the build's own intermediates stay behind."""
+    import base64
+    import json
+
+    web_dir, dest = tmp_path / "web", tmp_path / "copy"
+    (web_dir / "plants").mkdir(parents=True)
+    blob = bytes(range(256)) * 9
+    (web_dir / "plants" / "oak.glb").write_bytes(blob)
+    (web_dir / "terrain.bin").write_bytes(blob[:100])
+    (web_dir / "sky.webp").write_bytes(b"RIFF....WEBP")
+    (web_dir / "house_raw.glb").write_bytes(b"x")
+    (web_dir / "blender_web.json").write_text("{}")
+    (web_dir / "scene.json").write_text(json.dumps({"files": {"terrain.bin": 100}}))
+    r = web.pack_as_text(web_dir, dest)
+    names = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
+    assert names == ["plants/oak.glb.b64.txt", "scene.json", "sky.webp", "terrain.bin.b64.txt"] and r["files"] == 4
+    assert base64.b64decode((dest / "plants" / "oak.glb.b64.txt").read_bytes()) == blob
+    scene = json.loads((dest / "scene.json").read_text())
+    assert ".glb" in scene["packed"] and scene["files"] == {"terrain.bin": 100}

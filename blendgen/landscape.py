@@ -333,8 +333,10 @@ def build_sea(T: RealTerrain, coll) -> None:
     nt = mat.node_tree
     nodes, links = nt.nodes, nt.links
     bsdf = nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = (0.006, 0.03, 0.045, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.04
+    bsdf.inputs["Base Color"].default_value = (0.005, 0.024, 0.038, 1.0)
+    # from a cliff the chop is far smaller than a pixel, and what reaches the
+    # eye is the sky smeared by all those slopes, not a mirror of it
+    bsdf.inputs["Roughness"].default_value = 0.16
     bsdf.inputs["IOR"].default_value = 1.333
     tc = nodes.new("ShaderNodeTexCoord")
     bump_in = None

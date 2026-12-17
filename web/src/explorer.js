@@ -12,8 +12,8 @@ const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').match
 // treeNear, grassNear, shrubNear: how far off (m) a plant is still a mesh;
 // past that a tree or a tuft of grass is a card, and a shrub is not drawn
 const QUALITY = {
-  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 32, grassNear: 7, shrubNear: 30 },
-  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 18, grassNear: 4.5, shrubNear: 16 },
+  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 32, grassNear: 5.5, shrubNear: 30 },
+  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 18, grassNear: 3.5, shrubNear: 16 },
 };
 
 // Blender's AgX with its "Medium High Contrast" look: three.js has AgX but
@@ -50,8 +50,8 @@ async function main() {
   const f = new Fetcher(S.files, (got, total) => {
     const pct = total ? Math.min(100, (100 * got) / total) : 0;
     $('bar').firstElementChild.style.width = `${pct.toFixed(1)}%`;
-    $('bytes').textContent = total ? `${fmtMB(got)} of ${fmtMB(total)} MB` : `${fmtMB(got)} MB`;
-  });
+    $('bytes').textContent = total ? `${fmtMB(Math.min(got, total))} of ${fmtMB(total)} MB` : `${fmtMB(got)} MB`;
+  }, S.packed || []);
 
   // ---- text ------------------------------------------------------------------
   const name = (S.building.name || 'House').split(' (')[0];

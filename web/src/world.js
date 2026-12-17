@@ -12,14 +12,18 @@ export const fromBlender = (x, y, z) => new THREE.Vector3(x, z, -y);
 // ---- fetching with a running byte count -------------------------------------
 
 export class Fetcher {
-  constructor(sizes, onProgress) {
+  // packed: file endings the host was sent as base64 text (NAME.b64.txt),
+  // because it serves only web file types (web.pack_as_text)
+  constructor(sizes, onProgress, packed = []) {
     this.sizes = sizes || {};
     this.total = Object.values(this.sizes).reduce((a, b) => a + b, 0);
     this.got = 0;
     this.onProgress = onProgress || (() => {});
+    this.packed = packed;
   }
 
   async bytes(url) {
+    if (this.packed.some((e) => url.endsWith(e))) return this.unpack(url);
     const res = await fetch(url);
     if (!res.ok) throw new Error(`${url}: ${res.status}`);
     if (!res.body || !res.body.getReader) {
@@ -42,6 +46,30 @@ export class Fetcher {
     const out = new Uint8Array(n);
     let o = 0;
     for (const p of parts) { out.set(p, o); o += p.byteLength; }
+    return out.buffer;
+  }
+
+  async unpack(url) {
+    const res = await fetch(`${url}.b64.txt`);
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+    let text;
+    if (res.body && res.body.getReader) {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      const parts = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(dec.decode(value, { stream: true }));
+        this.got += value.byteLength * 0.75; // base64: four characters to three bytes
+        this.onProgress(this.got, this.total);
+      }
+      text = parts.join('') + dec.decode();
+    } else {
+      text = await res.text();
+    }
+    text = text.trim();
+    const out = Uint8Array.fromBase64 ? Uint8Array.fromBase64(text) : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
     return out.buffer;
   }
 

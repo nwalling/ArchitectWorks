@@ -397,6 +397,44 @@ def caption(site: dict | None, sky: dict | None, plants: dict) -> tuple[str, lis
     return " · ".join(parts), truth
 
 
+# ---- for hosts that serve only web file types ---------------------------------------
+
+TEXT_PACKED = (".glb", ".bin", ".hdr")  # binaries some static hosts will not serve
+INTERMEDIATE = ("blender_web.json", "house_raw.glb")  # the build's, not the viewer's
+
+
+def pack_as_text(web: Path, dest: Path) -> dict:
+    """A copy of the explorer in ``web`` for a host that serves only web file
+    types (pages, scripts, JSON, images, text): each .glb, .bin and .hdr goes
+    as base64 text beside the rest (NAME.b64.txt), and scene.json says so,
+    so the viewer decodes them as it fetches. A third larger before the
+    host's own compression, which takes most of that back."""
+    import base64
+    import shutil
+
+    if dest.exists():
+        shutil.rmtree(dest)
+    n, size = 0, 0
+    for src in sorted(web.rglob("*")):
+        rel = src.relative_to(web)
+        if src.is_dir() or rel.as_posix() in INTERMEDIATE:
+            continue
+        out = dest / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if src.suffix in TEXT_PACKED:
+            out = out.with_name(out.name + ".b64.txt")
+            out.write_bytes(base64.b64encode(src.read_bytes()))
+        elif rel.as_posix() == "scene.json":
+            scene = json.loads(src.read_text(encoding="utf-8"))
+            scene["packed"] = list(TEXT_PACKED)
+            out.write_text(json.dumps(scene, separators=(",", ":")), encoding="utf-8")
+        else:
+            shutil.copyfile(src, out)
+        n += 1
+        size += out.stat().st_size
+    return {"files": n, "bytes": size}
+
+
 # ---- all of it -------------------------------------------------------------------
 
 

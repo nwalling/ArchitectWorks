@@ -335,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("web", help="redo the web explorer's files from the last `aw build --web` (no Blender run)")
     p.add_argument("spec", type=Path)
     p.add_argument("-o", "--out", type=Path)
+    p.add_argument("--text-copy", type=Path, metavar="DIR", help="also write a copy into DIR for hosts that serve only web file types (.glb, .bin and .hdr as base64 text)")
 
     p = sub.add_parser("assets", help="download the textures and plant models the spec names (polyhaven.com, CC0)")
     p.add_argument("spec", type=Path)
@@ -394,6 +395,11 @@ def main(argv: list[str] | None = None) -> int:
         resolved = json.loads((out / "resolved.json").read_text(encoding="utf-8"))
         assets_json = out / "assets.json"
         cmd_web(args.spec, resolved, out, assets_json if assets_json.exists() else None)
+        if args.text_copy:
+            from architectworks import web
+
+            r = web.pack_as_text(out / "web", args.text_copy)
+            print(f"  text copy: {r['files']} files, {r['bytes'] / 1e6:.1f} MB in {args.text_copy}")
         return 0
     resolved = cmd_resolve(args.spec, out, marker=not args.no_marker, sheets=not args.no_sheets)
     if args.cmd == "resolve":

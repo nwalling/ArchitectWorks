@@ -164,14 +164,18 @@ The owner sent a map pin: 36.2364° N, 121.8047° W, a bench on the Big Sur coas
 
 ```bash
 aw assets projects/example-house/house.yaml                 # textures, plants, sky, and the USGS ground
-aw build projects/example-house/house.yaml --preview --web  # about 25 minutes of Cycles on 4 CPU cores
+aw build projects/example-house/house.yaml --preview --web  # about 35 minutes of Cycles on 4 CPU cores
 ```
 
 | From the south-west | Over the roofs to the sea |
 | --- | --- |
-| ![South-west](docs/site/site-southwest.jpg) | ![To the sea](docs/site/site-ocean.jpg) |
+| ![South-west](docs/site/bigsur-southwest.jpg) | ![To the sea](docs/site/bigsur-ocean.jpg) |
 
-![From the air](docs/site/site-aerial.jpg)
+| From the air | From below, to the north-west |
+| --- | --- |
+| ![From the air](docs/site/bigsur-aerial.jpg) | ![North-west](docs/site/bigsur-northwest.jpg) |
+
+![The house close to, on its mown clearing](docs/site/bigsur-house.jpg)
 
 **Walking round it in Blender.** Open `out/house/generated.blend`. It opens looking through the south-west camera, with Cycles set up, so F12 renders what the previews show. The other viewpoints are cameras in the `VIEWS` collection: select one and press Ctrl+Numpad 0 to look through it. To walk, choose View > Navigation > Walk Navigation (Shift+`): the mouse looks, W A S D walk, Q and E go down and up, Tab switches between walking (with gravity) and flying, Shift hurries, and the scroll wheel sets the pace. Click to stay where you are, right-click to go back. Viewport shading set to Rendered shows Cycles live; on a CPU it sharpens over a few seconds each time you stop.
 
@@ -182,6 +186,8 @@ python -m http.server -d projects/example-house/out/house/web 8000   # then open
 ```
 
 Drag to look, W A S D or the arrows to walk, click the ground to go there, or switch to Orbit. Long-press any part of the house to see which sheet it came from. The viewer's source is in `web/src` (three.js); the build bundles it with esbuild, which needs Node and one `npm ci` in `web/`.
+
+Some hosts serve only the file types a web page is expected to have, and look at a `.glb` the way a maître d' looks at flip-flops. `aw web house.yaml --text-copy DIR` writes a copy of the page for them, with every `.glb`, `.bin` and `.hdr` written out as base64 in a `NAME.b64.txt` beside it. The page reads the list from `scene.json` and decodes them as they arrive. The copy is about a fifth larger, so keep the plain one wherever a server will take it.
 
 ## Phase 0 status
 

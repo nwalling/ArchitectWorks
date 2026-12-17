@@ -791,7 +791,7 @@ site:
     - {polyhaven: shrub_01, count: 1800, near: 6'-0", far: 800'-0", spacing: 6'-0", scale: [2.5, 4.0], cover: scrub, note: "coastal scrub (sage, coyote brush) stand-ins"}
     - {polyhaven: shrub_02, count: 1800, near: 6'-0", far: 800'-0", spacing: 6'-0", scale: [2.5, 4.0], cover: scrub}
     - {polyhaven: shrub_04, count: 1500, near: 6'-0", far: 800'-0", spacing: 6'-0", scale: [2.5, 4.0], cover: scrub}
-    - {polyhaven: grass_medium_01, count: 40000, near: 4'-0", far: 300'-0", scale: [1.6, 2.6], controls: {Dead Amount: 0.85}, cover: grass, note: "bunch grass, gone to straw by September"}
+    - {polyhaven: grass_medium_01, count: 80000, near: 4'-0", far: 200'-0", scale: [1.6, 2.6], controls: {Dead Amount: 0.85}, cover: grass, note: "bunch grass, gone to straw by September"}
     - {polyhaven: grass_medium_02, count: 90000, near: 4'-0", far: 160'-0", scale: [0.8, 1.4], controls: {Dead Amount: 0.7}, note: "also under the scrub and along the paths"}
     - {polyhaven: boulder_01, count: 10, near: 25'-0", far: 600'-0", spacing: 30'-0", scale: [0.5, 1.0], cover: bare}
     - {polyhaven: rock_07, count: 20, near: 15'-0", far: 600'-0", spacing: 15'-0", cover: bare}
