@@ -1,0 +1,17 @@
+{
+  "name": "architectworks-explorer",
+  "private": true,
+  "description": "Walk round a building and its site in the browser (three.js). Built into the build's web/ folder by `aw web`.",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/explorer.js --bundle --minify --format=esm --target=es2020 --outfile=dist/explorer.js"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "three-mesh-bvh": "0.10.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "4.5.1",
+    "esbuild": "0.28.2"
+  }
+}

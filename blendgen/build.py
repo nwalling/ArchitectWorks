@@ -907,6 +907,17 @@ def verify(resolved: dict, out_dir: str, tol: float = 1e-4) -> dict:
 # ---- entry point ---------------------------------------------------------------
 
 
+def sibling(name: str):
+    """Load blendgen/<name>.py (Blender runs this file as a script, so its
+    neighbours are not importable as a package)."""
+    import importlib.util
+
+    spec_ = importlib.util.spec_from_file_location(f"aw_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py"))
+    mod = importlib.util.module_from_spec(spec_)
+    spec_.loader.exec_module(mod)
+    return mod
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="blendgen")
     ap.add_argument("resolved")
@@ -916,6 +927,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--elevations", default="", help="also render orthographic elevations looking along these axes, e.g. -X,+Y")
     ap.add_argument("--no-verify", action="store_true")
     ap.add_argument("--assets", default="", help="assets.json: fetched textures and plant models")
+    ap.add_argument("--web", default="", help="also write what the web explorer needs into this folder")
     args = ap.parse_args(argv)
 
     out_dir = os.path.abspath(args.out_dir)
@@ -931,12 +943,8 @@ def main(argv: list[str]) -> int:
     report["build"] = build(resolved, out_dir, assets)
     report["export"] = export_meshes(resolved, out_dir)
     report["preview_glb"] = os.path.relpath(export_preview_glb(resolved, out_dir), out_dir)
-    if args.preview and resolved.get("site"):
-        import importlib.util
-
-        spec_ = importlib.util.spec_from_file_location("aw_landscape", os.path.join(os.path.dirname(os.path.abspath(__file__)), "landscape.py"))
-        landscape = importlib.util.module_from_spec(spec_)
-        spec_.loader.exec_module(landscape)
+    if (args.preview or args.web) and resolved.get("site"):
+        landscape = sibling("landscape")
         mats = {m.name: m for m in bpy.data.materials}
         # keep the eye-level shots' foregrounds clear of shrubs and trees
         views = [((loc.x, loc.y), (tgt.x, tgt.y), half) for loc, tgt, _, half in site_cameras().values() if loc.z < 5.0]
@@ -945,6 +953,8 @@ def main(argv: list[str]) -> int:
         sky = (assets or {}).get("sky") or {}
         report["site"]["finish"] = finish(bpy.context.scene, (sky.get("sun") or {}).get("horizon_rgb"))
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out_dir, "generated.blend"), relative_remap=True)
+    if args.web:
+        report["web"] = sibling("webexport").export(os.path.abspath(args.web), BUILDING, site_cameras(), report.get("site"), log)
     if args.preview:
         report["preview_png"] = os.path.relpath(render_preview(resolved, out_dir, args.samples), out_dir)
         if resolved.get("site"):

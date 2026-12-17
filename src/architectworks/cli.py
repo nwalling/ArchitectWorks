@@ -155,10 +155,12 @@ def write_assets(spec_path: Path, out: Path) -> Path | None:
     return path
 
 
-def cmd_blender(out: Path, preview: bool, samples: int, assets_json: Path | None = None) -> dict:
+def cmd_blender(out: Path, preview: bool, samples: int, assets_json: Path | None = None, web: bool = False) -> dict:
     extra = ["--preview", "--samples", str(samples)] if preview else []
     if assets_json is not None:
         extra += ["--assets", str(assets_json)]
+    if web:
+        extra += ["--web", str(out / "web")]
     looking = sorted({v["looking"] for f in elevation_fits(out) for v in f["views"].values()})
     if preview and looking:
         extra += ["--elevations", ",".join(looking)]
@@ -191,6 +193,15 @@ def cmd_blender(out: Path, preview: bool, samples: int, assets_json: Path | None
             print(f"  skipping elevation comparisons: {err}")
     if proc.returncode != 0 or not report["ok"]:
         raise SystemExit(f"Blender stage failed; see {report_path} and {log}")
+    return report
+
+
+def cmd_web(spec_path: Path, resolved: dict, out: Path, assets_json: Path | None) -> dict:
+    from architectworks import web
+
+    assets = json.loads(assets_json.read_text(encoding="utf-8")) if assets_json else None
+    report = web.write_web(load_spec(spec_path), resolved, assets, out / "web", ASSETS / "web")
+    print(f"  web explorer: {out / 'web' / 'index.html'} (serve the folder, e.g. python -m http.server -d {out / 'web'})")
     return report
 
 
@@ -317,8 +328,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--preview", action="store_true", help="also render a preview image (Cycles, CPU)")
     p.add_argument("--samples", type=int, default=48)
     p.add_argument("--no-blender", action="store_true", help="stop after the manifest")
+    p.add_argument("--web", action="store_true", help="also build the web explorer into OUT/web (needs Node: cd web && npm install)")
     p.add_argument("--no-marker", action="store_true")
     p.add_argument("--no-sheets", action="store_true", help="skip fitting and checking calibrated sheets")
+
+    p = sub.add_parser("web", help="redo the web explorer's files from the last `aw build --web` (no Blender run)")
+    p.add_argument("spec", type=Path)
+    p.add_argument("-o", "--out", type=Path)
 
     p = sub.add_parser("assets", help="download the textures and plant models the spec names (polyhaven.com, CC0)")
     p.add_argument("spec", type=Path)
@@ -372,14 +388,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     out = args.out or default_out(args.spec)
+    if args.cmd == "web":
+        if not (out / "web" / "blender_web.json").exists():
+            raise SystemExit(f"no Blender web export in {out / 'web'}: run aw build --web first")
+        resolved = json.loads((out / "resolved.json").read_text(encoding="utf-8"))
+        assets_json = out / "assets.json"
+        cmd_web(args.spec, resolved, out, assets_json if assets_json.exists() else None)
+        return 0
     resolved = cmd_resolve(args.spec, out, marker=not args.no_marker, sheets=not args.no_sheets)
     if args.cmd == "resolve":
         return 0
     manifest = write_bundle(resolved, out)
     print(f"  Unreal manifest: {manifest}")
     if not args.no_blender:
-        cmd_blender(out, args.preview, args.samples, write_assets(args.spec, out))
+        assets_json = write_assets(args.spec, out)
+        if args.web and (out / "web").exists():
+            shutil.rmtree(out / "web")
+        cmd_blender(out, args.preview, args.samples, assets_json, web=args.web)
         print(f"done: {out / 'generated.blend'} and {out / 'unreal'}")
+        if args.web:
+            cmd_web(args.spec, resolved, out, assets_json)
     return 0
 
 

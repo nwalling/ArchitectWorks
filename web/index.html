@@ -1,0 +1,97 @@
+<title>Example house walkthrough</title>
+<meta name="claude:search" content="A 3D walkthrough of a hand-drafted organic house of hexagonal pavilions, stone walls and redwood beams, standing in golden late-summer grassland under oaks. Walk round it and through its rooms, or orbit it, by dragging, keys or touch, and jump between viewpoints. Rendered live in the browser, like an architectural visualisation or a virtual site visit.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--glass:rgba(22,18,14,.72);--glass-hi:rgba(38,31,24,.86);--ink:#f4efe6;--dim:#c9bfae;--gold:#e5b454;--line:rgba(244,239,230,.16)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#15120f;color:var(--ink);font:15px/1.45 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#view{position:fixed;inset:0;touch-action:none;cursor:grab}
+#view.looking{cursor:grabbing}
+#view canvas{display:block;width:100%;height:100%}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.panel{background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:12px}
+#head{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:calc(12px + env(safe-area-inset-left,0px));padding:10px 14px;max-width:min(440px,calc(100vw - 24px - 170px))}
+#head h1{margin:0;font-size:20px;line-height:1.15;font-weight:700;letter-spacing:.2px}
+#head p{margin:3px 0 0;font-size:13px;color:var(--dim)}
+#tools{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));display:flex;gap:8px;align-items:center}
+.seg{display:flex;padding:3px}
+.seg button{min-height:38px;min-width:56px;padding:0 12px;border-radius:9px;font-size:14px;font-weight:500;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#1a1510}
+.round{width:44px;height:44px;border-radius:12px;font-weight:700;font-size:17px}
+#views{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;overflow-x:auto;padding:4px max(12px,env(safe-area-inset-left,0px)) 4px max(12px,env(safe-area-inset-left,0px));scrollbar-width:none;justify-content:safe center}
+#views::-webkit-scrollbar{display:none}
+#views button{flex:none;min-height:44px;padding:0 16px;border-radius:22px;font-size:14px;font-weight:500;white-space:nowrap}
+#views button.inside{border-color:rgba(229,180,84,.45)}
+#views button[aria-current=true]{background:var(--gold);color:#1a1510;border-color:var(--gold)}
+#hint{position:fixed;left:50%;bottom:calc(72px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);padding:8px 14px;font-size:13px;color:var(--dim);white-space:nowrap;transition:opacity .6s}
+#hint.gone{opacity:0;pointer-events:none}
+#stick{position:fixed;left:calc(20px + env(safe-area-inset-left,0px));bottom:calc(80px + env(safe-area-inset-bottom,0px));width:120px;height:120px;border-radius:50%;touch-action:none}
+#stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(244,239,230,.85);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+#about{position:fixed;top:calc(68px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));width:min(380px,calc(100vw - 24px));max-height:calc(100% - 160px);overflow:auto;padding:16px 18px;font-size:14px}
+#about h2{margin:0 0 6px;font-size:16px}
+#about h3{margin:14px 0 4px;font-size:13px;color:var(--gold);font-weight:700}
+#about p,#about li{color:var(--dim);margin:0 0 6px}
+#about ul{margin:0;padding-left:18px}
+#about kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--ink)}
+#tag{position:fixed;padding:8px 12px;font-size:13px;max-width:280px;pointer-events:none}
+#tag b{display:block;font-size:14px;color:var(--ink)}
+#tag span{color:var(--dim)}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(120% 90% at 50% 100%,#6b5631 0%,#2a2219 55%,#15120f 100%);transition:opacity .8s}
+#load.done{opacity:0;pointer-events:none}
+#load div{width:min(420px,calc(100vw - 48px))}
+#load h2{margin:0 0 4px;font-size:34px;line-height:1.05;font-weight:700}
+#load p{margin:0 0 18px;color:var(--dim)}
+#bar{height:6px;border-radius:3px;background:rgba(244,239,230,.14);overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .25s}
+#load small{display:block;margin-top:8px;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+#err{color:#ffb4a0}
+@media (max-width:560px){#head{max-width:calc(100vw - 24px - 150px)}#head h1{font-size:17px}#head p{display:none}.seg button{min-width:48px;padding:0 9px}}
+@media (prefers-reduced-motion:reduce){#hint,#load,#bar i{transition:none}}
+</style>
+
+<div id="view" aria-label="3D view of the house and its site"></div>
+
+<div id="head" class="panel"><h1 id="name">Example house</h1><p id="sub">Loading the site&hellip;</p></div>
+
+<div id="tools">
+  <div class="seg panel" role="group" aria-label="Way of moving">
+    <button id="m-walk" aria-pressed="true">Walk</button>
+    <button id="m-orbit" aria-pressed="false">Orbit</button>
+  </div>
+  <button id="b-about" class="round panel" aria-expanded="false" aria-controls="about" title="About this model">?</button>
+</div>
+
+<nav id="views" aria-label="Viewpoints"></nav>
+<div id="hint" class="panel">Drag to look &middot; WASD or arrows to walk &middot; click the ground to go there</div>
+<div id="stick" class="panel" hidden aria-hidden="true"><i></i></div>
+<div id="tag" class="panel" hidden></div>
+
+<aside id="about" class="panel" hidden>
+  <h2>About this model</h2>
+  <p id="about-lead">The house is modelled from the architect's hand-drafted sheets: every wall, beam and roof is placed from a dimension or a measurement on the drawings.</p>
+  <h3>Moving</h3>
+  <ul>
+    <li>Drag to look round; <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrows to walk, <kbd>Shift</kbd> to hurry.</li>
+    <li>Click or tap the ground or a floor to walk there. Long-press a part to see where it came from.</li>
+    <li>Orbit: drag to turn, scroll or pinch to zoom, right-drag or two fingers to pan.</li>
+    <li>The glass doors let you through, as if open.</li>
+  </ul>
+  <h3>What is drawn, and what is not</h3>
+  <ul id="truth"></ul>
+  <h3>Quality</h3>
+  <div class="seg panel" role="group" aria-label="Quality" style="display:inline-flex">
+    <button id="q-high" aria-pressed="true">High</button>
+    <button id="q-low" aria-pressed="false">Fast</button>
+  </div>
+  <h3>Credits</h3>
+  <p id="credits"></p>
+</aside>
+
+<div id="load" role="status" aria-live="polite"><div><h2>Example house</h2><p>Walking out to the site&hellip;</p><div id="bar"><i></i></div><small id="bytes">Starting</small><small id="err"></small></div></div>
+
+<script type="module" src="explorer.js"></script>

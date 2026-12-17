@@ -1,0 +1,337 @@
+// The explorer: loads scene.json and everything it names, then lets you
+// walk or orbit. See world.js (house, ground, sky), plants.js and walk.js.
+
+import * as THREE from 'three';
+import { Fetcher, fromBlender, loadSky, makeSun, makeMaterials, addMacroVariation, loadHouse, Terrain } from './world.js';
+import { Plants } from './plants.js';
+import { Mover } from './walk.js';
+
+const $ = (id) => document.getElementById(id);
+const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
+const QUALITY = {
+  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 80, grassNear: 42, shrubNear: 400 },
+  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 35, grassNear: 22, shrubNear: 160 },
+};
+
+function savedQuality() {
+  try { return localStorage.getItem('aw-quality'); } catch { return null; }
+}
+
+function fmtMB(n) { return (n / 1e6).toFixed(1); }
+
+function showError(msg) {
+  $('err').textContent = msg;
+  $('bytes').textContent = '';
+}
+
+async function main() {
+  let qname = savedQuality() || (coarse || Math.min(innerWidth, innerHeight) < 600 ? 'fast' : 'high');
+  let q = { ...QUALITY[qname] };
+
+  const sceneRes = await fetch('scene.json');
+  if (!sceneRes.ok) throw new Error('scene.json is missing');
+  const S = await sceneRes.json();
+  const f = new Fetcher(S.files, (got, total) => {
+    const pct = total ? Math.min(100, (100 * got) / total) : 0;
+    $('bar').firstElementChild.style.width = `${pct.toFixed(1)}%`;
+    $('bytes').textContent = total ? `${fmtMB(got)} of ${fmtMB(total)} MB` : `${fmtMB(got)} MB`;
+  });
+
+  // ---- text ------------------------------------------------------------------
+  const name = (S.building.name || 'House').split(' (')[0];
+  $('name').textContent = name;
+  document.querySelector('#load h2').textContent = name;
+  $('sub').textContent = S.caption || '';
+  $('truth').innerHTML = '';
+  for (const line of S.truth || []) {
+    const li = document.createElement('li');
+    li.textContent = line;
+    $('truth').append(li);
+  }
+  $('credits').textContent = S.credits || '';
+
+  // ---- renderer --------------------------------------------------------------
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(q.pixelRatio);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  $('view').append(renderer.domElement);
+  q.anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.08, 9000);
+  const haze = S.haze || { rgb: [0.6, 0.65, 0.7], density: 4.5e-4 };
+  scene.fog = new THREE.FogExp2(new THREE.Color(haze.rgb[0], haze.rgb[1], haze.rgb[2]), haze.density);
+
+  // ---- load ------------------------------------------------------------------
+  const skyP = S.sky ? loadSky(f, S.sky, renderer) : Promise.resolve(null);
+  const matsP = makeMaterials(f, S.materials, q);
+  const terrainP = S.terrain ? f.bytes(S.terrain.file).then((b) => new Terrain(b)) : Promise.resolve(null);
+  const scatterP = S.scatter && S.scatter.file ? f.bytes(S.scatter.file) : Promise.resolve(null);
+  const [sky, mats, terrain, scatterBuf] = await Promise.all([skyP, matsP, terrainP, scatterP]);
+  const house = await loadHouse(f, S.house, mats);
+  scene.add(house.root);
+
+  if (sky) {
+    scene.environment = sky.envMap;
+    scene.add(sky.dome);
+  } else {
+    scene.background = new THREE.Color(0.55, 0.65, 0.8);
+  }
+  const sun = makeSun(S.sky, S.sun);
+  scene.add(sun, sun.target);
+  sun.shadow.mapSize.set(q.shadow, q.shadow);
+
+  let ground = null;
+  if (terrain) {
+    const gm = mats.M_GroundGrass ? mats.M_GroundGrass : new THREE.MeshStandardMaterial({ color: 0x9c8a55, roughness: 1 });
+    if (gm.userData.macro) addMacroVariation(gm);
+    ground = terrain.mesh(gm);
+    scene.add(ground);
+  }
+
+  const plants = new Plants(scene, S, q);
+  if (scatterBuf) {
+    plants.setScatter(scatterBuf);
+    await Promise.all([plants.loadImpostors(f), plants.loadSmall(f)]);
+  }
+
+  // glass: transmission (high) or plain see-through (fast); both kept
+  const glassAlt = new Map();
+  for (const m of house.meshes) {
+    const mat = m.material;
+    if (!mat.userData.glass || glassAlt.has(mat)) continue;
+    const alt = q.glass
+      ? new THREE.MeshPhysicalMaterial({ color: mat.color, roughness: mat.roughness, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, name: mat.name })
+      : new THREE.MeshPhysicalMaterial({ color: mat.color, roughness: mat.roughness, metalness: 0, transmission: 1, ior: mat.ior, thickness: 0.012, name: mat.name });
+    alt.userData.glass = true;
+    glassAlt.set(mat, alt);
+    glassAlt.set(alt, mat);
+  }
+
+  // ---- moving ----------------------------------------------------------------
+  const solids = house.meshes.filter((m) => !m.material.userData.glass);
+  const mover = new Mover(camera, renderer.domElement, {
+    terrain,
+    solids,
+    floors: house.meshes.filter((m) => !m.material.userData.glass),
+    onMode: (mode) => {
+      $('m-walk').setAttribute('aria-pressed', String(mode === 'walk'));
+      $('m-orbit').setAttribute('aria-pressed', String(mode === 'orbit'));
+    },
+  });
+  const pickables = [...house.meshes, ...(ground ? [ground] : [])];
+  const ray = new THREE.Raycaster();
+  ray.firstHitOnly = true;
+  const ndc = new THREE.Vector2();
+  function pick(x, y, objects) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    ray.far = 300;
+    const hits = ray.intersectObjects(objects, false).filter((h) => !(h.object.material && h.object.material.userData.glass));
+    return hits[0] || null;
+  }
+
+  // a ring where you clicked
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.3, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  ring.renderOrder = 2;
+  scene.add(ring);
+  let ringT = 0;
+
+  mover.onTap = (x, y) => {
+    const h = pick(x, y, pickables);
+    if (!h || !h.face) return;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (n.y < 0.6 || h.distance > 120) return;
+    mover.goTo(h.point);
+    ring.position.copy(h.point).addScaledVector(n, 0.02);
+    ringT = 1;
+    hideHint();
+  };
+
+  // long-press a part: where it came from
+  const tag = $('tag');
+  mover.onHold = (x, y) => {
+    const h = pick(x, y, house.meshes);
+    if (!h) { tag.hidden = true; return; }
+    let o = h.object;
+    while (o && !(o.userData && o.userData.aw_element)) o = o.parent;
+    const u = o ? o.userData : null;
+    if (!u) { tag.hidden = true; return; }
+    let src = {};
+    try { src = JSON.parse(u.aw_source || '{}'); } catch { src = {}; }
+    tag.innerHTML = '';
+    const b = document.createElement('b');
+    b.textContent = `${u.aw_element} · ${String(u.aw_component || '').replace(/^SM_[A-Z]+_/, '')}`;
+    const s1 = document.createElement('span');
+    const basis = u.aw_basis === 'assumed' ? 'assumed (not on the drawings)' : `${u.aw_basis || ''}${u.aw_confidence ? `, ${u.aw_confidence} confidence` : ''}`;
+    s1.textContent = `${basis}${src.sheet ? ` · sheet: ${src.sheet}` : ''}`;
+    tag.append(b, s1);
+    if (src.quote || src.note) {
+      const s2 = document.createElement('span');
+      s2.style.display = 'block';
+      s2.textContent = src.quote ? `"${src.quote}"` : src.note;
+      tag.append(s2);
+    }
+    tag.hidden = false;
+    const r = tag.getBoundingClientRect();
+    tag.style.left = `${Math.min(innerWidth - r.width - 12, Math.max(12, x + 14))}px`;
+    tag.style.top = `${Math.min(innerHeight - r.height - 12, Math.max(12, y + 14))}px`;
+    clearTimeout(tag._t);
+    tag._t = setTimeout(() => { tag.hidden = true; }, 6000);
+  };
+
+  // ---- viewpoints ------------------------------------------------------------
+  const views = (S.viewpoints || []).map((v) => ({
+    ...v,
+    eye: fromBlender(...v.position),
+    at: fromBlender(...v.target),
+  }));
+  const nav = $('views');
+  nav.innerHTML = '';
+  views.forEach((v, i) => {
+    const btn = document.createElement('button');
+    btn.className = `panel${v.inside ? ' inside' : ''}`;
+    btn.textContent = v.label;
+    btn.id = `view-${v.id}`;
+    btn.addEventListener('click', () => go(i));
+    nav.append(btn);
+  });
+  function mark(i) {
+    [...nav.children].forEach((b, k) => b.setAttribute('aria-current', String(k === i)));
+  }
+  function go(i, now = false) {
+    const v = views[i];
+    if (!v) return;
+    mark(i);
+    const mode = v.fly ? 'orbit' : 'walk';
+    if (now) {
+      camera.position.copy(v.eye);
+      camera.lookAt(v.at);
+      if (mode === 'walk') mover.placeAt(v.eye, v.at);
+      else { mover.mode = 'walk'; mover.setMode('orbit'); mover.orbit.target.copy(v.at); mover.orbit.update(); }
+    } else {
+      mover.flyTo(v.eye, v.at, mode);
+    }
+    try { history.replaceState(null, '', `#${v.id.replace(/[^a-z0-9-]/gi, '-')}`); } catch { /* sandboxed */ }
+  }
+
+  // ---- tools -----------------------------------------------------------------
+  $('m-walk').addEventListener('click', () => mover.setMode('walk'));
+  $('m-orbit').addEventListener('click', () => mover.setMode('orbit'));
+  $('b-about').addEventListener('click', () => {
+    const open = $('about').hidden;
+    $('about').hidden = !open;
+    $('b-about').setAttribute('aria-expanded', String(open));
+  });
+  function setQuality(name_) {
+    qname = name_;
+    try { localStorage.setItem('aw-quality', name_); } catch { /* private window */ }
+    Object.assign(q, QUALITY[name_]);
+    renderer.setPixelRatio(q.pixelRatio);
+    sun.shadow.mapSize.set(q.shadow, q.shadow);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    for (const m of house.meshes) {
+      const alt = glassAlt.get(m.material);
+      if (alt && ((q.glass && !m.material.transmission) || (!q.glass && m.material.transmission))) m.material = alt;
+    }
+    plants.update(camera.position, f, true);
+    $('q-high').setAttribute('aria-pressed', String(name_ === 'high'));
+    $('q-low').setAttribute('aria-pressed', String(name_ === 'fast'));
+  }
+  $('q-high').addEventListener('click', () => setQuality('high'));
+  $('q-low').addEventListener('click', () => setQuality('fast'));
+  setQuality(qname);
+
+  // the on-screen stick, on touch screens
+  if (coarse) {
+    const stick = $('stick');
+    stick.hidden = false;
+    const knob = stick.firstElementChild;
+    let sid = null;
+    const move = (e) => {
+      const r = stick.getBoundingClientRect();
+      const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+      const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+      const l = Math.hypot(dx, dy), k = l > 1 ? 1 / l : 1;
+      mover.stick.set(dx * k, -dy * k);
+      knob.style.transform = `translate(${dx * k * 34}px, ${dy * k * 34}px)`;
+    };
+    stick.addEventListener('pointerdown', (e) => { sid = e.pointerId; stick.setPointerCapture(sid); move(e); hideHint(); if (mover.mode !== 'walk') mover.setMode('walk'); });
+    stick.addEventListener('pointermove', (e) => { if (e.pointerId === sid) move(e); });
+    const end = (e) => { if (e.pointerId !== sid) return; sid = null; mover.stick.set(0, 0); knob.style.transform = ''; };
+    stick.addEventListener('pointerup', end);
+    stick.addEventListener('pointercancel', end);
+    $('hint').textContent = 'Drag to look · the stick to walk · tap the ground to go there';
+  }
+  let hintGone = false;
+  function hideHint() {
+    if (hintGone) return;
+    hintGone = true;
+    $('hint').classList.add('gone');
+  }
+  setTimeout(hideHint, 12000);
+  window.addEventListener('keydown', hideHint, { once: true });
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  // ---- start -----------------------------------------------------------------
+  const start = views.findIndex((v) => `#${v.id}` === location.hash);
+  go(start >= 0 ? start : 0, true);
+  plants.update(camera.position, f, true);
+
+  const clock = new THREE.Clock();
+  const focus = new THREE.Vector3();
+  const fwd = new THREE.Vector3();
+  function frame() {
+    const dt = clock.getDelta();
+    mover.update(dt);
+    plants.update(camera.position, f);
+    // the sun's shadow covers the ground round where you are looking
+    camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+    fwd.normalize();
+    const span = q.shadowSpan;
+    focus.copy(mover.mode === 'orbit' ? mover.orbit.target : camera.position).addScaledVector(fwd, mover.mode === 'orbit' ? 0 : span * 0.45);
+    const snap = (2 * span) / q.shadow * 4;
+    focus.x = Math.round(focus.x / snap) * snap;
+    focus.z = Math.round(focus.z / snap) * snap;
+    focus.y = terrain ? terrain.heightAt(focus.x, focus.z) : 0;
+    sun.target.position.copy(focus);
+    sun.position.copy(focus).addScaledVector(sun.userData.dir, 300);
+    const sc = sun.shadow.camera;
+    if (sc.right !== span) {
+      sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span;
+      sc.near = 50; sc.far = 600;
+      sc.updateProjectionMatrix();
+    }
+    if (sky) sky.dome.position.copy(camera.position);
+    if (ringT > 0) {
+      ringT = Math.max(0, ringT - dt * 0.8);
+      ring.material.opacity = ringT * 0.85;
+      ring.visible = ringT > 0;
+    }
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  $('load').classList.add('done');
+  setTimeout(() => { $('load').hidden = true; }, 900);
+  window.__aw = { THREE, renderer, scene, camera, mover, plants, views, go, S };
+}
+
+main().catch((err) => {
+  console.error(err);
+  showError(`Could not load the scene: ${err.message || err}`);
+});

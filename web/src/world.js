@@ -1,0 +1,315 @@
+// Loading the scene the web build wrote (scene.json and its files) into
+// three.js: the house, the ground, the sky and its sun. Plants are in
+// plants.js. Blender's coordinates (+Z up) become three.js's (+Y up):
+// (x, y, z) -> (x, z, -y).
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+
+export const fromBlender = (x, y, z) => new THREE.Vector3(x, z, -y);
+
+// ---- fetching with a running byte count -------------------------------------
+
+export class Fetcher {
+  constructor(sizes, onProgress) {
+    this.sizes = sizes || {};
+    this.total = Object.values(this.sizes).reduce((a, b) => a + b, 0);
+    this.got = 0;
+    this.onProgress = onProgress || (() => {});
+  }
+
+  async bytes(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+    if (!res.body || !res.body.getReader) {
+      const buf = await res.arrayBuffer();
+      this.got += buf.byteLength;
+      this.onProgress(this.got, this.total);
+      return buf;
+    }
+    const reader = res.body.getReader();
+    const parts = [];
+    let n = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      n += value.byteLength;
+      this.got += value.byteLength;
+      this.onProgress(this.got, this.total);
+    }
+    const out = new Uint8Array(n);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.byteLength; }
+    return out.buffer;
+  }
+
+  async json(url) {
+    return JSON.parse(new TextDecoder().decode(await this.bytes(url)));
+  }
+
+  async image(url) {
+    const blob = new Blob([await this.bytes(url)], { type: url.endsWith('.webp') ? 'image/webp' : 'image/png' });
+    const img = new Image();
+    img.src = URL.createObjectURL(blob);
+    await img.decode();
+    return img;
+  }
+
+  async texture(url, { srgb = false, repeat = true, anisotropy = 8, flipY = true } = {}) {
+    const tex = new THREE.Texture(await this.image(url));
+    tex.flipY = flipY;
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = anisotropy;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  async gltf(url) {
+    return new GLTFLoader().parseAsync(await this.bytes(url), '');
+  }
+}
+
+// ---- sky ------------------------------------------------------------------------
+
+export async function loadSky(f, sky, renderer) {
+  const hdr = new HDRLoader().setDataType(THREE.HalfFloatType).parse(await f.bytes(sky.env));
+  const env = new THREE.DataTexture(hdr.data, hdr.width, hdr.height, THREE.RGBAFormat, hdr.type);
+  env.colorSpace = THREE.LinearSRGBColorSpace;
+  env.mapping = THREE.EquirectangularReflectionMapping;
+  env.minFilter = env.magFilter = THREE.LinearFilter;
+  env.generateMipmaps = false;
+  env.flipY = true;
+  env.needsUpdate = true;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envMap = pmrem.fromEquirectangular(env).texture;
+  pmrem.dispose();
+  env.dispose();
+
+  // The background: radiance stored as log2 in 8 bits (see web.py), drawn on
+  // a dome that follows the camera, so the tone mapping treats it like
+  // everything else in the frame.
+  const bgTex = await f.texture(sky.background, { repeat: false, anisotropy: 4 });
+  bgTex.wrapS = THREE.RepeatWrapping;
+  bgTex.generateMipmaps = true;
+  bgTex.minFilter = THREE.LinearMipmapLinearFilter;
+  const [lo, hi] = sky.background_log2_range;
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(4000, 64, 32),
+    new THREE.ShaderMaterial({
+      uniforms: { sky: { value: bgTex }, lo: { value: lo }, hi: { value: hi } },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = position;
+          vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position = p.xyww;  // on the far plane
+        }`,
+      fragmentShader: `
+        uniform sampler2D sky; uniform float lo, hi;
+        varying vec3 vDir;
+        #define RECIPROCAL_PI2 0.15915494309189535
+        #define RECIPROCAL_PI 0.3183098861837907
+        void main() {
+          vec3 d = normalize(vDir);
+          // three.js's equirect convention (the same as Cycles' for this
+          // axis swap), with the image's first row at the top
+          vec2 uv = vec2(atan(d.z, d.x) * RECIPROCAL_PI2 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * RECIPROCAL_PI + 0.5);
+          vec3 c = texture2D(sky, vec2(uv.x, 1.0 - uv.y)).rgb;
+          gl_FragColor = vec4(exp2(mix(vec3(lo), vec3(hi), c)), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  dome.frustumCulled = false;
+  dome.renderOrder = -1;
+  dome.name = 'sky';
+  return { envMap, dome };
+}
+
+export function makeSun(sky, sun) {
+  const e = sky ? sky.sun_irradiance_rgb : [3, 2.85, 2.6];
+  const lum = 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
+  const light = new THREE.DirectionalLight(new THREE.Color(e[0] / lum, e[1] / lum, e[2] / lum), lum);
+  const d = sky ? sky.sun_direction : sun.direction;
+  light.userData.dir = fromBlender(d[0], d[1], d[2]).normalize();
+  light.castShadow = true;
+  light.shadow.bias = -0.0002;
+  light.shadow.normalBias = 0.03;
+  return light;
+}
+
+// ---- materials ------------------------------------------------------------------
+
+function srgbColor(c) {
+  return new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
+}
+
+export async function makeMaterials(f, defs, quality) {
+  const out = {};
+  await Promise.all(Object.entries(defs).map(async ([name, m]) => {
+    const glass = (m.transmission || 0) > 0;
+    const params = {
+      name,
+      color: srgbColor(m.color),
+      roughness: m.roughness ?? (m.translucent ? 0.15 : 0.7),
+      metalness: m.metallic || 0,
+    };
+    let mat;
+    if (glass && quality.glass) {
+      mat = new THREE.MeshPhysicalMaterial({ ...params, transmission: m.transmission, ior: m.ior || 1.5, thickness: 0.012, specularIntensity: 1 });
+    } else if (glass || m.translucent) {
+      mat = new THREE.MeshPhysicalMaterial({ ...params, transparent: true, opacity: Math.max(0.12, m.color[3] ?? 0.25), depthWrite: false, ior: m.ior || 1.5 });
+    } else {
+      mat = new THREE.MeshStandardMaterial(params);
+    }
+    const t = m.texture;
+    if (t) {
+      const k = 1 / t.tile_m;
+      const load = async (key, srgb) => {
+        if (!t.maps[key]) return null;
+        // glTF UVs run v downward: flipY off matches Blender's orientation
+        const tex = await f.texture(t.maps[key], { srgb, anisotropy: quality.anisotropy, flipY: false });
+        tex.repeat.set(k, k);
+        return tex;
+      };
+      const [map, normal, arm, height] = await Promise.all([load('color', true), load('normal'), load('arm'), load('height')]);
+      if (map) { mat.map = map; mat.color.set(0xffffff); }
+      if (normal) mat.normalMap = normal;
+      if (arm) {
+        mat.aoMap = arm;
+        mat.aoMapIntensity = 1;
+        mat.roughnessMap = arm;
+        mat.roughness = 1;
+      }
+      if (height && t.relief_m) {
+        mat.bumpMap = height;
+        mat.bumpScale = t.relief_m * 40;
+      }
+      mat.userData.macro = t.macro;
+    }
+    mat.userData.glass = glass;
+    out[name] = mat;
+  }));
+  return out;
+}
+
+// Ground seen from a distance: two slow noises vary its brightness and tint,
+// as the Blender material does (shade, scrub, damper ground).
+export function addMacroVariation(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vGround;
+        float awHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float awNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(awHash(i), awHash(i + vec2(1, 0)), f.x), mix(awHash(i + vec2(0, 1)), awHash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float awFbm(vec2 p) { return 0.55 * awNoise(p) + 0.3 * awNoise(p * 2.1 + 7.3) + 0.15 * awNoise(p * 4.3 + 1.7); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float swell = mix(0.78, 1.12, awFbm(vGround * 0.035));
+        float patchy = smoothstep(0.42, 0.68, awFbm(vGround * 0.012 + 13.0)) * 0.8;
+        diffuseColor.rgb *= swell;
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.46, 0.26), patchy);`);
+  };
+  mat.customProgramCacheKey = () => 'aw-ground';
+}
+
+// ---- house ------------------------------------------------------------------------
+
+export async function loadHouse(f, house, materials) {
+  const gltf = await f.gltf(house.file);
+  const root = gltf.scene;
+  const meshes = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const name = o.material && o.material.name;
+    const m = materials[name];
+    if (m) o.material = m;
+    o.castShadow = !(m && m.userData.glass);
+    o.receiveShadow = true;
+    // the arm map's AO channel reads the first UV set
+    meshes.push(o);
+  });
+  return { root, meshes };
+}
+
+// ---- terrain ----------------------------------------------------------------------
+
+export class Terrain {
+  constructor(buf) {
+    const head = new Uint32Array(buf, 0, 2);
+    const nx = head[0], ny = head[1];
+    const f = new Float32Array(buf, 8);
+    this.nx = nx; this.ny = ny;
+    this.xs = f.subarray(0, nx);
+    this.ys = f.subarray(nx, nx + ny);
+    this.z = f.subarray(nx + ny, nx + ny + nx * ny);
+  }
+
+  static search(a, v) {
+    let lo = 0, hi = a.length - 1;
+    if (v <= a[0]) return 0;
+    if (v >= a[hi]) return hi - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= v) lo = m; else hi = m; }
+    return lo;
+  }
+
+  // height at Blender (x, y)
+  height(x, y) {
+    const { xs, ys, z, nx } = this;
+    const i = Terrain.search(xs, x), j = Terrain.search(ys, y);
+    const fx = Math.min(1, Math.max(0, (x - xs[i]) / (xs[i + 1] - xs[i])));
+    const fy = Math.min(1, Math.max(0, (y - ys[j]) / (ys[j + 1] - ys[j])));
+    const z00 = z[j * nx + i], z10 = z[j * nx + i + 1], z01 = z[(j + 1) * nx + i], z11 = z[(j + 1) * nx + i + 1];
+    return (z00 * (1 - fx) + z10 * fx) * (1 - fy) + (z01 * (1 - fx) + z11 * fx) * fy;
+  }
+
+  // three.js world (X, Z) -> Y
+  heightAt(X, Z) { return this.height(X, -Z); }
+
+  mesh(material) {
+    const { nx, ny, xs, ys, z } = this;
+    const pos = new Float32Array(nx * ny * 3);
+    const uv = new Float32Array(nx * ny * 2);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
+        pos[3 * k] = xs[i]; pos[3 * k + 1] = z[k]; pos[3 * k + 2] = -ys[j];
+        // metres, as in Blender, with v turned as glTF turns it, so that one
+        // texture setting (flipY off) suits the ground and the house alike
+        uv[2 * k] = xs[i]; uv[2 * k + 1] = -ys[j];
+      }
+    }
+    const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
+    let o = 0;
+    for (let j = 0; j < ny - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+        // counter-clockwise seen from above (+Y)
+        idx[o++] = a; idx[o++] = b; idx[o++] = c;
+        idx[o++] = b; idx[o++] = d; idx[o++] = c;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, material);
+    m.receiveShadow = true;
+    m.name = 'terrain';
+    return m;
+  }
+}

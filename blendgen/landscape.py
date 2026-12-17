@@ -267,6 +267,7 @@ def plant(T: Terrain, coll, sources_parent, model_blend: str, spec: dict, seed: 
         a = me.attributes.new(nm, typ, "POINT")
         a.data.foreach_set("value", vals.tolist())
     ob = bpy.data.objects.new(f"Plant_{mid}", me)
+    ob["aw_model"] = mid
     coll.objects.link(ob)
     mod = ob.modifiers.new("Instances", "NODES")
     mod.node_group = _instancer_tree(f"AW_Instance_{mid}", source)
