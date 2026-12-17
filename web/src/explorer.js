@@ -242,10 +242,12 @@ async function main() {
   function mark(i) {
     [...nav.children].forEach((b, k) => b.setAttribute('aria-current', String(k === i)));
   }
+  let current = -1;
   function go(i, now = false) {
     const v = views[i];
     if (!v) return;
     mark(i);
+    current = i;
     // a photograph's viewpoint brings its own angle of view (across the
     // width); the others the explorer's usual one
     const vfov = v.hfov
@@ -263,6 +265,43 @@ async function main() {
       mover.flyTo(v.eye, v.at, mode);
     }
     try { history.replaceState(null, '', `#${v.id.replace(/[^a-z0-9-]/gi, '-')}`); } catch { /* sandboxed */ }
+  }
+
+  // ---- the photograph taken from a viewpoint, laid over the view -------------
+  // Its width is the view's (the viewpoint brings the photograph's angle of
+  // view across), its middle the view's middle, turned level by its roll.
+  // Shown only while standing where it was taken and looking its way:
+  // half see-through, then whole, then off.
+  const photo = $('photo');
+  const bPhoto = $('b-photo');
+  let photoStep = 0;
+  const PHOTO_OPACITY = [0, 0.5, 1];
+  bPhoto.addEventListener('click', () => {
+    photoStep = (photoStep + 1) % PHOTO_OPACITY.length;
+    bPhoto.setAttribute('aria-pressed', String(photoStep > 0));
+  });
+  const look = new THREE.Vector3();
+  const want = new THREE.Vector3();
+  function photoFrame() {
+    const v = views[current];
+    let here = false;
+    if (v && v.photo) {
+      camera.getWorldDirection(look);
+      want.copy(v.at).sub(v.eye).normalize();
+      here = camera.position.distanceTo(v.eye) < 0.4 && look.angleTo(want) < THREE.MathUtils.degToRad(1.5);
+    }
+    bPhoto.hidden = !here;
+    const show = here && photoStep > 0;
+    if (show && photo.dataset.src !== v.photo) {
+      photo.dataset.src = v.photo;
+      photo.alt = 'The photograph taken from here';
+      f.url(v.photo).then((u) => { if (photo.dataset.src === v.photo) photo.src = u; });
+    }
+    photo.hidden = !show;
+    if (show) {
+      photo.style.opacity = String(PHOTO_OPACITY[photoStep]);
+      photo.style.transform = `translateY(-50%) rotate(${-(v.roll || 0)}deg)`;
+    }
   }
 
   // ---- tools -----------------------------------------------------------------
@@ -369,6 +408,7 @@ async function main() {
       ring.visible = ringT > 0;
     }
     renderer.render(scene, camera);
+    photoFrame();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

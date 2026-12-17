@@ -485,9 +485,15 @@ def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
         if sp > 0 and views and plant.get("clear_views", True):
             p = p[~in_view(p[:, 0], p[:, 1], views, margin=0.6 * sp)]
         elif sp > 0 and views:
-            # a stand the photographs show: only the cameras' own spots
-            for (cx, cy), _, _ in views:
-                p = p[np.hypot(p[:, 0] - cx, p[:, 1] - cy) > 3.0 + 0.6 * sp]
+            # a stand the photographs show stands where it stands; only the
+            # first 15 m in front of each camera stay clear, so its trees
+            # frame the view rather than fill the lens
+            short = []
+            for (cx, cy), (tx, ty), _ in views:
+                L = math.hypot(tx - cx, ty - cy) or 1e-9
+                k = min(1.0, 15.0 / L)
+                short.append(((cx, cy), (cx + (tx - cx) * k, cy + (ty - cy) * k), 0.0))
+            p = p[~in_view(p[:, 0], p[:, 1], short, margin=0.6 * sp)]
         if sp > 0:
             # at least ``sp`` apart: a grid of cells ``sp`` wide, and each
             # new point checked against the points in the nine round it

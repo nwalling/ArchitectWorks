@@ -138,7 +138,24 @@ def test_photograph_viewpoint_brings_its_angle_of_view(spec):
     views = web.viewpoints(spec, resolved, cams)
     v = next(v for v in views if v["id"] == ph["name"])
     assert v["label"] == "As photographed" and v["hfov"] == ph["fov_deg"] and not v["fly"]
+    assert v["roll"] == ph["roll_deg"] and "photo" not in v  # no file found, nothing to lay over
     assert "hfov" not in views[0]
+
+
+def test_photograph_copied_for_the_viewpoint(spec, tmp_path):
+    """With the photograph found (aw resolve notes its path), the explorer
+    gets a copy of it at most 1600 px across, named for its viewpoint."""
+    import cv2
+
+    resolved = resolve(spec)
+    (ph,) = resolved["site"]["photos"]
+    ph["path"] = str(ROOT / "projects" / "example-house" / ph["file"])
+    assert web.photo_files(resolved["site"], tmp_path) == 1
+    img = cv2.imread(str(tmp_path / "photos" / f"{ph['name']}.jpg"))
+    assert img is not None and img.shape[1] <= 1600
+    cams = {ph["name"]: {"location": [24, 15.7, 3.0], "target": [5, -7, 4], "above_ground": 1.6}}
+    (v,) = [v for v in web.viewpoints(spec, resolved, cams) if v["id"] == ph["name"]]
+    assert v["photo"] == f"photos/{ph['name']}.jpg"
 
 
 def test_haze_follows_the_skys_visibility(spec):

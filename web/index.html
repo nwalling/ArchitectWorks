@@ -50,6 +50,9 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 #bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .25s}
 #load small{display:block;margin-top:8px;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
 #err{color:#ffb4a0}
+#photo{position:fixed;left:0;top:50%;width:100%;height:auto;max-width:none;pointer-events:none;transform-origin:50% 50%}
+#b-photo{min-height:44px;padding:0 14px;border-radius:12px;font-size:14px;font-weight:500}
+#b-photo[aria-pressed=true]{background:var(--gold);color:#1a1510;border-color:var(--gold)}
 @media (max-width:560px){#head{max-width:calc(100vw - 24px - 150px)}#head h1{font-size:17px}#head p{display:none}.seg button{min-width:48px;padding:0 9px}}
 @media (prefers-reduced-motion:reduce){#hint,#load,#bar i{transition:none}}
 </style>
@@ -58,7 +61,10 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 
 <div id="head" class="panel"><h1 id="name">Example house</h1><p id="sub">Loading the site&hellip;</p></div>
 
+<img id="photo" alt="" hidden>
+
 <div id="tools">
+  <button id="b-photo" class="panel" hidden aria-pressed="false" title="Lay the photograph taken from here over the view">Photograph</button>
   <div class="seg panel" role="group" aria-label="Way of moving">
     <button id="m-walk" aria-pressed="true">Walk</button>
     <button id="m-orbit" aria-pressed="false">Orbit</button>

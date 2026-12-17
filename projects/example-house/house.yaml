@@ -794,12 +794,14 @@ site:
     - {polyhaven: fir_tree_01, count: 250, near: 60'-0", far: 1500'-0", spacing: 30'-0", scale: [1.2, 1.8], cover: canopy, note: "conifer stand-in for redwood and Douglas fir in the canyon forest"}
     # the conifers of the owner's photograph, placed by where their tops
     # stand in it against the surveyed ground: about 20 m tall, a few big ones
-    # close off the north-west corner (on the photograph's left), the rest
-    # further down the canyon slope, low enough that the mountain shows over
-    # them. The fir (14 to 19 m as modelled) stands in for whatever they are.
-    # The photograph wins over the site cameras' clear lines of sight here
-    - {polyhaven: fir_tree_01, count: 24, near: 22'-0", far: 100'-0", spacing: 15'-0", scale: [1.3, 1.6], bearing: [290deg, 345deg], clear_views: false, note: "the big trees on the left of the owner's photograph, about 20 m north-west of the middle"}
-    - {polyhaven: fir_tree_01, count: 220, near: 60'-0", far: 300'-0", spacing: 14'-0", scale: [1.1, 1.4], bearing: [335deg, 65deg], clear_views: false, note: "the dense stand down the slope beyond the pad, across the middle and right of the photograph"}
+    # close off the north-west corner (on the photograph's left), the rest a
+    # dense band on the upper canyon slope, 20 to 40 m north of the middle
+    # (further down, the pad's edge hides them), low enough that the
+    # mountain shows over them. The fir (14 to 19 m as modelled) stands in for whatever they are.
+    # The photograph wins over the site cameras' clear lines of sight here,
+    # except in the first 15 m in front of each
+    - {polyhaven: fir_tree_01, count: 30, near: 22'-0", far: 100'-0", spacing: 12'-0", scale: [1.3, 1.6], bearing: [285deg, 328deg], clear_views: false, note: "the big trees on the left of the owner's photograph, about 20 m north-west of the middle"}
+    - {polyhaven: fir_tree_01, count: 320, near: 40'-0", far: 170'-0", spacing: 10'-0", scale: [0.9, 1.25], bearing: [328deg, 65deg], clear_views: false, note: "the dense stand down the slope beyond the pad, across the middle and right of the photograph"}
     - {polyhaven: tree_small_02, count: 60, near: 30'-0", far: 600'-0", spacing: 30'-0", scale: [1.3, 1.8], cover: scrub}
     - {polyhaven: shrub_01, count: 1800, near: 6'-0", far: 800'-0", spacing: 6'-0", scale: [2.5, 4.0], cover: scrub, note: "coastal scrub (sage, coyote brush) stand-ins"}
     - {polyhaven: shrub_02, count: 1800, near: 6'-0", far: 800'-0", spacing: 6'-0", scale: [2.5, 4.0], cover: scrub}

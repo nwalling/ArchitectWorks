@@ -464,8 +464,8 @@ def test_a_model_planted_twice_is_loaded_once(landscape, tmp_path):
 
 def test_a_photographed_stand_may_stand_in_a_line_of_sight(house, landscape):
     """Trees keep out of a camera's line of sight to the building, unless
-    a photograph shows them there; even then the camera's own spot stays
-    clear."""
+    a photograph shows them there; even then the first 15 m in front of the
+    camera stay clear."""
     T = landscape.Terrain(invented(house["site"]))
     cam = (T.cx + 40.0, T.cy)
     views = [(cam, (T.cx, T.cy), 10.0)]
@@ -474,4 +474,5 @@ def test_a_photographed_stand_may_stand_in_a_line_of_sight(house, landscape):
     shown = landscape.scatter(T, dict(stand, clear_views=False), 5, views)
     wedge = lambda p: landscape.in_view(p[:, 0], p[:, 1], views)
     assert not wedge(kept_out).any() and wedge(shown).any()
-    assert (np.hypot(shown[:, 0] - cam[0], shown[:, 1] - cam[1]) > 3.0).all()
+    near_cam = [(cam, (cam[0] - 15.0, cam[1]), 0.0)]
+    assert not landscape.in_view(shown[:, 0], shown[:, 1], near_cam).any()

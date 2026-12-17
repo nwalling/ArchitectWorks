@@ -346,8 +346,12 @@ def viewpoints(spec, resolved: dict, cameras: dict) -> list[dict]:
     for k, v in cameras.items():
         view = {"id": k, "label": OUTSIDE.get(k, k), "position": v["location"], "target": v["target"], "fly": v.get("above_ground", v["location"][2]) > 5}
         if k in photos:
-            # where the photograph was taken, with its angle of view across
-            view.update(label="As photographed", hfov=photos[k]["fov_deg"], photo=photos[k]["file"])
+            # where the photograph was taken, with its angle of view across;
+            # the photograph itself, to lay over the view (photo_files)
+            ph = photos[k]
+            view.update(label="As photographed", hfov=ph["fov_deg"], roll=ph["roll_deg"])
+            if ph.get("path"):
+                view["photo"] = f"photos/{k}.jpg"
         views.append(view)
     verts = {c["name"]: np.asarray(c["mesh"]["verts"], float) for c in resolved["components"]}
     parts = defaultdict(list)
@@ -375,6 +379,26 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 
 
 HAZE_PER_M = 1.5e-4  # as blendgen/landscape.py's HAZE: the renders and the explorer fade alike
+
+
+def photo_files(site: dict | None, dest: Path, width: int = 1600) -> int:
+    """The site's photographs, as JPEGs at most ``width`` across, for the
+    explorer to lay over the view from where each was taken."""
+    cv2, _ = _cv()
+    n = 0
+    for ph in (site or {}).get("photos") or []:
+        if not ph.get("path"):
+            continue
+        img = cv2.imread(ph["path"], cv2.IMREAD_COLOR)
+        if img is None:
+            continue
+        h, w = img.shape[:2]
+        if w > width:
+            img = cv2.resize(img, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
+        (dest / "photos").mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(dest / "photos" / f"{ph['name']}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        n += 1
+    return n
 
 
 def haze_per_m(site: dict | None) -> float:
@@ -478,6 +502,8 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
     site = resolved.get("site")
     if site and assets and assets.get("models"):
         plants = plant_files(site["planting"], assets["models"], web, cache, log)
+    if photo_files(site, web):
+        log(f"  web: {len(site['photos'])} site photograph(s), to lay over their viewpoints")
         for meta in plants.values():
             gltf_quantize(web / meta["glb"], None, log)
             meta["bytes"] = (web / meta["glb"]).stat().st_size

@@ -77,6 +77,12 @@ export class Fetcher {
     return JSON.parse(new TextDecoder().decode(await this.bytes(url)));
   }
 
+  // a blob: URL for a file, for an <img> (it may arrive packed as text)
+  async url(url) {
+    const type = url.endsWith('.webp') ? 'image/webp' : url.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+    return URL.createObjectURL(new Blob([await this.bytes(url)], { type }));
+  }
+
   async image(url) {
     const blob = new Blob([await this.bytes(url)], { type: url.endsWith('.webp') ? 'image/webp' : 'image/png' });
     const img = new Image();
