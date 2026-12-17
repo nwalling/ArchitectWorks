@@ -63,7 +63,7 @@ def resolve(spec: BuildingSpec, *, marker: bool = True) -> dict[str, Any]:
     for el in sorted(spec.elements, key=lambda e: ORDER.get(e.pattern, 0)):
         EXPANDERS[el.pattern](spec, el, model)
     build_floors(spec, model)
-    site = resolve_site(spec, model.footprints)
+    site = resolve_site(spec, model.footprints, model.points)
 
     materials = {
         m.unreal: {

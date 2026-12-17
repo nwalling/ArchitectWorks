@@ -79,7 +79,7 @@ def test_sky_turned_by_the_rotation(tmp_path):
 def test_caption_for_the_site(spec):
     site = resolve(spec)["site"]  # as the web build reads it
     line, truth = web.caption(site, {"asset": "sky"}, {"oak": {"impostor": {"bearings": 8}}})
-    assert line == "Big Sur, California · 20 September, 3:45 pm"
+    assert line == "Big Sur, California · 25 August, 11:15 am"
     assert any("USGS elevation" in t for t in truth)
     made_up = {**site, "source": {**site["source"], "basis": "assumed"}}
     assert web.caption(made_up, None, {})[0].endswith("site invented")
@@ -129,3 +129,22 @@ def test_text_copy_for_hosts_that_serve_only_web_types(tmp_path):
     assert base64.b64decode((dest / "plants" / "oak.glb.b64.txt").read_bytes()) == blob
     scene = json.loads((dest / "scene.json").read_text())
     assert ".glb" in scene["packed"] and scene["files"] == {"terrain.bin": 100}
+
+
+def test_photograph_viewpoint_brings_its_angle_of_view(spec):
+    resolved = resolve(spec)
+    (ph,) = resolved["site"]["photos"]
+    cams = {"site-southwest": {"location": [30, 0, 1.7], "target": [0, 0, 2]}, ph["name"]: {"location": [24, 15.7, 3.0], "target": [5, -7, 4], "above_ground": 1.6}}
+    views = web.viewpoints(spec, resolved, cams)
+    v = next(v for v in views if v["id"] == ph["name"])
+    assert v["label"] == "As photographed" and v["hfov"] == ph["fov_deg"] and not v["fly"]
+    assert "hfov" not in views[0]
+
+
+def test_haze_follows_the_skys_visibility(spec):
+    """The explorer fades distant ground by the same law as the renders:
+    3.912 / visibility, so 70 km of clear air is about 5.6e-5 per metre."""
+    site = resolve(spec)["site"]
+    assert site["sky"]["visibility_km"] == 70
+    assert web.haze_per_m(site) == pytest.approx(3.912 / 70_000)
+    assert web.haze_per_m(None) == web.HAZE_PER_M

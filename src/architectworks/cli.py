@@ -83,6 +83,11 @@ def cmd_resolve(spec_path: Path, out: Path, marker: bool = True, sheets: bool = 
     out.mkdir(parents=True, exist_ok=True)
     if sheets:
         cmd_sheets(spec_path, spec, resolved, out)
+    for ph in (resolved.get("site") or {}).get("photos") or []:
+        # Blender renders each photograph's view at the photograph's shape
+        path = (spec_path.parent / ph["file"]).resolve()
+        ph["path"] = str(path)
+        ph["size"] = image_size(path)
     (out / "resolved.json").write_text(json.dumps(resolved, separators=(",", ":"), sort_keys=False) + "\n", encoding="utf-8")
     counts = Counter(c["status"] for c in resolved["checks"])
     print(f"resolved {spec_path} -> {out / 'resolved.json'}")
@@ -92,6 +97,55 @@ def cmd_resolve(spec_path: Path, out: Path, marker: bool = True, sheets: bool = 
         if c["status"] != "pass":
             print(f"    [{c['status']}] {c['message']}")
     return resolved
+
+
+def image_size(path: Path) -> list[int] | None:
+    """(width, height) of a JPEG or PNG, from its header; None if unreadable."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return [int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")]
+    i = 2
+    while data[:2] == b"\xff\xd8" and i + 9 < len(data):
+        if data[i] != 0xFF:
+            return None
+        marker, size = data[i + 1], int.from_bytes(data[i + 2 : i + 4], "big")
+        if marker in (0xC0, 0xC1, 0xC2):  # start of frame: height, then width
+            return [int.from_bytes(data[i + 7 : i + 9], "big"), int.from_bytes(data[i + 5 : i + 7], "big")]
+        i += 2 + size
+    return None
+
+
+def cmd_compare_photos(resolved: dict, out: Path, report: dict) -> list[str]:
+    """Each site photograph beside the model seen through the same camera."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError as err:
+        print(f"  skipping photograph comparisons: {err}")
+        return []
+    shots = {Path(p).stem: out / p for p in report.get("site_shots") or []}
+    made = []
+    for ph in (resolved.get("site") or {}).get("photos") or []:
+        render = shots.get(ph["name"])
+        photo = cv2.imread(ph.get("path", ""), cv2.IMREAD_COLOR) if ph.get("path") else None
+        model = cv2.imread(str(render), cv2.IMREAD_COLOR) if render else None
+        if photo is None or model is None:
+            continue
+        h = model.shape[0]
+        photo = cv2.resize(photo, (int(round(photo.shape[1] * h / photo.shape[0])), h), interpolation=cv2.INTER_AREA)
+        gap = np.full((h, 16, 3), 255, np.uint8)
+        pair = np.hstack([photo, gap, model])
+        band = np.full((56, pair.shape[1], 3), 255, np.uint8)
+        for x, text in ((16, "The photograph"), (photo.shape[1] + 32, "The model, through the same camera")):
+            cv2.putText(band, text, (x, 38), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (40, 40, 40), 2, cv2.LINE_AA)
+        dest = out / "preview" / f"{ph['name']}.compare.jpg"
+        cv2.imwrite(str(dest), np.vstack([pair, band]), [cv2.IMWRITE_JPEG_QUALITY, 90])
+        made.append(str(dest.relative_to(out)))
+        print(f"  {ph['name']}: the photograph beside the model, {dest}")
+    return made
 
 
 def blender_command(resolved_path: Path, out: Path, extra: list[str]) -> list[str]:
@@ -165,14 +219,18 @@ def cmd_blender(out: Path, preview: bool, samples: int, assets_json: Path | None
     if preview and looking:
         extra += ["--elevations", ",".join(looking)]
     cmd = blender_command(out / "resolved.json", out, extra)
+    report_path = out / "blender_report.json"
+    # a report left by an earlier run would pass for this one's if Blender
+    # dies (out of memory, say) before writing its own
+    report_path.unlink(missing_ok=True)
     print("running:", " ".join(cmd))
     proc = subprocess.run(cmd, capture_output=True, text=True)
     log = out / "blender.log"
     log.write_text(quiet_texture_search(proc.stdout) + "\n--- stderr ---\n" + quiet_texture_search(proc.stderr), encoding="utf-8")
-    report_path = out / "blender_report.json"
     if not report_path.exists():
         print(proc.stdout[-4000:], proc.stderr[-4000:], sep="\n")
-        raise SystemExit(f"Blender did not write a report (exit {proc.returncode}); see {log}")
+        killed = " (killed: out of memory?)" if proc.returncode in (-9, 137) else ""
+        raise SystemExit(f"Blender did not write a report (exit {proc.returncode}{killed}); see {log}")
     report = json.loads(report_path.read_text(encoding="utf-8"))
     ex = report["export"]
     print(f"  Blender {report['blender']}: {len(ex['files'])} FBX files via {ex['mode']}, {len(ex['missing'])} missing")
@@ -191,6 +249,9 @@ def cmd_blender(out: Path, preview: bool, samples: int, assets_json: Path | None
             report["compare"] = cmd_compare_elevations(out, report)
         except ImportError as err:
             print(f"  skipping elevation comparisons: {err}")
+    if report.get("site_shots"):
+        resolved = json.loads((out / "resolved.json").read_text(encoding="utf-8"))
+        report["photo_compare"] = cmd_compare_photos(resolved, out, report)
     if proc.returncode != 0 or not report["ok"]:
         raise SystemExit(f"Blender stage failed; see {report_path} and {log}")
     return report

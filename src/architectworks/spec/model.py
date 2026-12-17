@@ -516,6 +516,7 @@ class SiteTerrain(Strict):
     extent: Length = Field(description="half-width of the detailed terrain")
     mow: Length = Field(Fraction(0), description="usgs: within about this of the building the ground is grass, whatever the photographs show (defensible space, kept mown); the edge wanders a few metres")
     clear: Length = Field(Fraction(0), description="usgs: within this of the building, the aerial photographs (and the cover read from them) are replaced by a matching patch of the site from nearby, for a pin that lands on existing buildings, drives or a pool")
+    bare: list[PointRef] = Field(default_factory=list, description="usgs: outline (plan points, in order) of bare graded earth where nothing grows: a building pad, a yard; its edge wanders a little")
     relief: Length = Field(Fraction(0), description="invented: height of the rolling ground")
     wavelength: Length = Field(Fraction(100), description="invented: typical distance between rises")
     fall: Angle = Field(0.0, description="invented: plan direction the ground falls toward, counter-clockwise from plan +X")
@@ -534,6 +535,8 @@ class SitePlanting(Strict):
     spacing: Length = Field(Fraction(0), description="least distance between two of these")
     controls: dict[str, float] = Field(default_factory=dict, description="values for the model's own material controls, by input name (Poly Haven's grasses have 'Dead Amount', 0 green to 1 straw)")
     cover: Literal["any", "canopy", "scrub", "grass", "bare"] = Field("any", description="with real terrain: only where the aerial photograph shows this cover")
+    bearing: tuple[Angle, Angle] | None = Field(None, description="only within this compass sector as seen from the middle of the building: clockwise from the first bearing to the second")
+    clear_views: bool = Field(True, description="spaced plants keep out of the site cameras' lines of sight to the building; false for a stand a photograph shows standing in one (then only the camera's own spot is kept clear)")
     note: str | None = None
 
 
@@ -550,6 +553,26 @@ class SiteSky(Strict):
     hdri: str = Field(pattern=r"^[a-z0-9_]+$", description="HDRI id on polyhaven.com; 'puresky' ones have no ground in them")
     resolution: Literal["1k", "2k", "4k", "8k"] = "4k"
     exposure: float = Field(0.0, description="stops, applied in the render")
+    visibility_km: float = Field(26.0, gt=0, description="how far a dark hill can be seen before the air hides it (meteorological range); distant ground fades toward the horizon accordingly")
+
+
+class SitePhoto(Strict):
+    """A photograph of the site and the camera that took it: where it stood
+    and which way it looked. Heading, tilt and angle of view are best fitted
+    to the skyline against the elevation data, which is far enough away not
+    to care where on the pad the photographer stood; the spot comes from
+    what stands nearer. The build renders the same view beside it."""
+
+    name: str = Field(pattern=r"^[a-z0-9-]+$", description="names the camera and the files")
+    file: str = Field(description="the photograph, relative to the spec")
+    at: PointRef = Field(description="plan point the photograph was taken from")
+    eye: Length = Field(Fraction(63), description="height of the lens above the ground")
+    heading: Angle = Field(description="compass bearing of the middle of the picture, clockwise from true north")
+    pitch: Angle = Field(0.0, description="tilt above level")
+    roll: Angle = Field(0.0, description="turn of the picture about the line of sight, counter-clockwise as the photographer sees it")
+    fov: Angle = Field(description="angle of view across the picture's width")
+    note: str | None = None
+    src: Source
 
 
 class Site(Strict):
@@ -563,6 +586,7 @@ class Site(Strict):
     planting: list[SitePlanting] = []
     sun: SiteSun
     sky: SiteSky | None = None
+    photos: list[SitePhoto] = []
     src: Source
 
 

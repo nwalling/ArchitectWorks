@@ -58,7 +58,9 @@ def test_site_in_resolved_output(house):
     site = house["site"]
     assert site["grade_m"] == pytest.approx(-(5 / 12) * 0.3048, abs=1e-6)  # 99'-7"
     sun = site["sun"]["direction"]
-    assert sun[0] > 0.7 and sun[2] > 0.4  # late afternoon: over the glazed south-west side
+    # a late-summer morning, as in the owner's photograph: high in the
+    # south-east, which is up the plan sheet
+    assert sun[1] > 0.5 and sun[2] > 0.75
     assert len(site["planting"]) >= 10 and site["outline"]
 
 
@@ -380,3 +382,96 @@ def test_crowns_keep_out_of_the_view_too(landscape):
     # of the wedge, its crown is not
     assert not landscape.in_view(np.array([3.0]), np.array([3.5]), views)[0]
     assert landscape.in_view(np.array([3.0]), np.array([3.5]), views, margin=3.0)[0]
+
+
+def test_photograph_sees_the_left_bedroom_on_the_left(house):
+    """The owner's photograph looks north from the south side of the pad;
+    the south pavilion (the sketched left bedroom) stands near the middle of
+    the picture and the south-east one to its right, as sketched."""
+    (ph,) = house["site"]["photos"]
+    assert ph["direction"] == pytest.approx(plan_direction(225.0, ph["heading_deg"]), abs=1e-9)
+    pts = house["points"]
+    tn = house["site"]["true_north_deg"]
+
+    def across(name):
+        dx, dy = pts[name][0] - ph["at"][0], pts[name][1] - ph["at"][1]
+        bearing = (tn - math.degrees(math.atan2(dy, dx))) % 360
+        return (bearing - ph["heading_deg"] + 180) % 360 - 180  # degrees right of the middle
+
+    left, right = across("cp_tr"), across("cp_tl")
+    half = ph["fov_deg"] / 2
+    assert -half < left < right < half and right - left > 8
+    assert abs(left) < 5  # the sketch's left bedroom is centred at x 800 of 1472
+    # and the camera stands about 30 m south of the house's middle
+    middle = np.mean([pts[k] for k in ("cp_tl", "cp_tr", "cp_center", "cp_br", "cp_living", "cp_music")], axis=0)
+    off = np.asarray(ph["at"]) - middle
+    north = np.asarray(house["site"]["north"])
+    assert 20 < -off @ north < 40
+
+
+def test_bare_pad_where_nothing_grows(tmp_path):
+    from architectworks import realsite
+
+    lat, lon, n = 36.0, -121.0, 100
+    m_lat, m_lon = realsite.metres_per_degree(lat)
+    ext = [lon - 100 / m_lon, lat - 100 / m_lat, lon + 100 / m_lon, lat + 100 / m_lat]
+    import cv2
+
+    cv2.imwrite(str(tmp_path / "p.png"), np.full((n, n, 3), (60, 80, 80), np.uint8))  # scrub
+    cv2.imwrite(str(tmp_path / "i.png"), np.full((n, n, 3), (70, 70, 140), np.uint8))
+    cv2.imwrite(str(tmp_path / "d.tif"), np.full((n, n), 100.0, np.float32))
+    L = lambda f, kind: {"file": f, "extent": ext, "size": [n, n], "kind": kind}  # noqa: E731
+    meta = {"lat": lat, "lon": lon, "layers": {"dem_near": L("d.tif", "dem"), "dem_far": L("d.tif", "dem"), "photo_near": L("p.png", "NaturalColor"), "infrared_near": L("i.png", "FalseColorComposite")}}
+    g = realsite.Ground(meta, tmp_path, (0.0, 0.0), 0.0)
+    X, Y = np.meshgrid(np.linspace(-60, 60, 121), np.linspace(-60, 60, 121))
+    g.lay_bare(lambda X, Y: np.maximum(np.abs(X), np.abs(Y)) - 20.0)  # a 40 m square
+    bare = g.cover(X, Y) == realsite.COVER.index("bare")
+    r = np.maximum(np.abs(X), np.abs(Y))
+    assert bare[r < 18].all() and not bare[r > 22].any()
+    assert np.array_equal(g.bare_inside(X, Y), bare)
+
+
+def test_planting_in_a_compass_sector(house, landscape):
+    """A stand limited by bearing grows only in its sector (seen from the
+    middle of the building), wrapping through north."""
+    T = landscape.Terrain(invented(house["site"]))
+    stand = {"count": 60, "near_m": 5.0, "far_m": 60.0, "spacing_m": 4.0, "bearing": [300.0, 60.0]}
+    pts = landscape.scatter(T, stand, 4)
+    a = np.degrees(np.arctan2(pts[:, 1] - T.cy, pts[:, 0] - T.cx))
+    bearing = (house["site"]["true_north_deg"] - a) % 360
+    assert len(pts) == 60 and ((bearing >= 300) | (bearing <= 60)).all()
+    assert (bearing > 330).any() and (bearing < 30).any()
+
+
+def test_a_model_planted_twice_is_loaded_once(landscape, tmp_path):
+    """Two plantings of the same model share one copy of its meshes (a fir
+    is 200 MB); different material controls still get a copy of their own."""
+    import bpy
+
+    mesh = bpy.data.meshes.new("twig")
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    coll = bpy.data.collections.new("twig_LOD0")
+    coll.objects.link(bpy.data.objects.new("twig", mesh))
+    blend = str(tmp_path / "twig.blend")
+    bpy.data.libraries.write(blend, {coll})
+    sources = bpy.data.collections.new("SOURCES_TEST")
+    first = landscape.plant_source(sources, blend, {"polyhaven": "twig"}, print)
+    again = landscape.plant_source(sources, blend, {"polyhaven": "twig"}, print)
+    other = landscape.plant_source(sources, blend, {"polyhaven": "twig", "controls": {"Dead Amount": 0.5}}, print)
+    assert first is again and other is not first
+    assert len(sources.children) == 2
+
+
+def test_a_photographed_stand_may_stand_in_a_line_of_sight(house, landscape):
+    """Trees keep out of a camera's line of sight to the building, unless
+    a photograph shows them there; even then the camera's own spot stays
+    clear."""
+    T = landscape.Terrain(invented(house["site"]))
+    cam = (T.cx + 40.0, T.cy)
+    views = [(cam, (T.cx, T.cy), 10.0)]
+    stand = {"count": 400, "near_m": 2.0, "far_m": 45.0, "spacing_m": 3.0}
+    kept_out = landscape.scatter(T, stand, 5, views)
+    shown = landscape.scatter(T, dict(stand, clear_views=False), 5, views)
+    wedge = lambda p: landscape.in_view(p[:, 0], p[:, 1], views)
+    assert not wedge(kept_out).any() and wedge(shown).any()
+    assert (np.hypot(shown[:, 0] - cam[0], shown[:, 1] - cam[1]) > 3.0).all()

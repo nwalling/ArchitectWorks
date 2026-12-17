@@ -341,7 +341,14 @@ def viewpoints(spec, resolved: dict, cameras: dict) -> list[dict]:
     """The site cameras the renders use, then a standpoint in each named
     room: the middle of its parts in plan, eye height above its floor."""
     _, np = _cv()
-    views = [{"id": k, "label": OUTSIDE.get(k, k), "position": v["location"], "target": v["target"], "fly": v.get("above_ground", v["location"][2]) > 5} for k, v in cameras.items()]
+    photos = {ph["name"]: ph for ph in (resolved.get("site") or {}).get("photos") or []}
+    views = []
+    for k, v in cameras.items():
+        view = {"id": k, "label": OUTSIDE.get(k, k), "position": v["location"], "target": v["target"], "fly": v.get("above_ground", v["location"][2]) > 5}
+        if k in photos:
+            # where the photograph was taken, with its angle of view across
+            view.update(label="As photographed", hfov=photos[k]["fov_deg"], photo=photos[k]["file"])
+        views.append(view)
     verts = {c["name"]: np.asarray(c["mesh"]["verts"], float) for c in resolved["components"]}
     parts = defaultdict(list)
     for p in resolved["placements"]:
@@ -368,6 +375,13 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 
 
 HAZE_PER_M = 1.5e-4  # as blendgen/landscape.py's HAZE: the renders and the explorer fade alike
+
+
+def haze_per_m(site: dict | None) -> float:
+    """As blendgen/landscape.py's haze_per_m: extinction for the sky's
+    visibility (3.912 / range), so the renders and the explorer fade alike."""
+    km = ((site or {}).get("sky") or {}).get("visibility_km")
+    return 3.912 / (km * 1000.0) if km else HAZE_PER_M
 
 
 def caption(site: dict | None, sky: dict | None, plants: dict) -> tuple[str, list[str]]:
@@ -484,7 +498,7 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
         "planting": [{k: p.get(k) for k in ("polyhaven", "count", "near_m", "far_m", "note")} for p in (site or {}).get("planting", [])],
         "sky": sky,
         "sun": (site or {}).get("sun"),
-        "haze": {"rgb": (sky or {}).get("horizon_rgb") or [0.62, 0.68, 0.75], "density": HAZE_PER_M, "law": "exp"},
+        "haze": {"rgb": (sky or {}).get("horizon_rgb") or [0.62, 0.68, 0.75], "density": haze_per_m(site), "law": "exp"},
         "site": {k: (site or {}).get(k) for k in ("location", "true_north_deg", "north", "grade_m", "source")},
         "viewpoints": viewpoints(spec, resolved, bw.get("cameras", {})),
         "ground": ground,

@@ -80,7 +80,7 @@ export class Mover {
     el.addEventListener('wheel', (e) => {
       if (this.mode !== 'walk') return;
       e.preventDefault();
-      this.camera.fov = THREE.MathUtils.clamp(this.camera.fov + e.deltaY * 0.02, 35, 85);
+      this.camera.fov = THREE.MathUtils.clamp(this.camera.fov + e.deltaY * 0.02, 20, 85);
       this.camera.updateProjectionMatrix();
     }, { passive: false });
     window.addEventListener('keydown', (e) => {

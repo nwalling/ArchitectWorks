@@ -40,10 +40,19 @@ def plan_direction(true_north_deg: float, azimuth_deg: float) -> tuple[float, fl
     return math.cos(a), math.sin(a)
 
 
-def resolve_site(spec: BuildingSpec, footprints: list) -> dict[str, Any] | None:
+def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = None) -> dict[str, Any] | None:
     site = spec.site
     if site is None:
         return None
+    points = points or {}
+
+    def point(ref) -> list[float]:
+        if isinstance(ref, str):
+            if ref not in points:
+                raise ValueError(f"site: unknown point {ref!r}")
+            return [float(v) for v in points[ref]]
+        return [to_metres(ref[0]), to_metres(ref[1])]
+
     t = site.terrain
     datum = spec.levels[spec.datum].elev
     az, el = sun_position(site.location.latitude, site.location.longitude, site.location.utc_offset, site.sun.date, site.sun.time)
@@ -64,6 +73,7 @@ def resolve_site(spec: BuildingSpec, footprints: list) -> dict[str, Any] | None:
             "extent_m": to_metres(t.extent),
             "clear_m": to_metres(t.clear),
             "mow_m": to_metres(t.mow),
+            "bare": [point(q) for q in t.bare],
             "relief_m": to_metres(t.relief),
             "wavelength_m": to_metres(t.wavelength),
             "fall": [math.cos(math.radians(t.fall)), math.sin(math.radians(t.fall))],
@@ -73,8 +83,25 @@ def resolve_site(spec: BuildingSpec, footprints: list) -> dict[str, Any] | None:
             "ground": spec.types.materials[t.ground].unreal,
         },
         "planting": [
-            {"polyhaven": p.polyhaven, "count": p.count, "near_m": to_metres(p.near), "far_m": to_metres(p.far), "scale": list(p.scale), "spacing_m": to_metres(p.spacing), "controls": dict(p.controls), "cover": p.cover}
+            {"polyhaven": p.polyhaven, "count": p.count, "near_m": to_metres(p.near), "far_m": to_metres(p.far), "scale": list(p.scale), "spacing_m": to_metres(p.spacing), "controls": dict(p.controls), "cover": p.cover, "bearing": list(p.bearing) if p.bearing else None, "clear_views": p.clear_views}
             for p in site.planting
+        ],
+        "photos": [
+            {
+                "name": ph.name,
+                "file": ph.file,
+                "at": point(ph.at),
+                "eye_m": to_metres(ph.eye),
+                "heading_deg": float(ph.heading),
+                "pitch_deg": float(ph.pitch),
+                "roll_deg": float(ph.roll),
+                "fov_deg": float(ph.fov),
+                # plan unit vector of the heading, level
+                "direction": list(plan_direction(site.true_north, ph.heading)),
+                "note": ph.note,
+                "source": ph.src.model_dump(exclude_none=True),
+            }
+            for ph in site.photos
         ],
         "outline": rings,
         "sky": site.sky.model_dump() if site.sky else None,

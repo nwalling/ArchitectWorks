@@ -273,9 +273,11 @@ types:
       src: {sheet: elevations, basis: measured, quote: "ACRYLIC DOME SKYLIGHT (SEE D-2) TYP.", note: rise scaled off the SW elevation}
 
 elements:
+  # names by the compass (the foundation plan's arrow points SOUTH to the
+  # sheet's top right); ids by where each stands on the sheet
   - id: pav_tl
     pattern: radial_pavilion
-    name: North-west bedroom pavilion (phase 0's pavilion A, now in place)
+    name: South-east pavilion (phase 0's pavilion A, now in place)
     center: cp_tl
     floor: ff_bedroom
     plan:
@@ -334,7 +336,7 @@ elements:
       skylight: {type: skylight_dome}
   - id: pav_tr
     pattern: radial_pavilion
-    name: North-east pavilion
+    name: Left bedroom, the south pavilion
     center: cp_tr
     floor: ff_bedroom
     plan:
@@ -392,7 +394,7 @@ elements:
       skylight: {type: skylight_dome}
   - id: pav_center
     pattern: radial_pavilion
-    name: Center pavilion
+    name: Centre pavilion
     center: cp_center
     floor: ff_bedroom
     plan:
@@ -450,7 +452,7 @@ elements:
       skylight: {type: skylight_dome}
   - id: pav_br
     pattern: radial_pavilion
-    name: South-east pavilion
+    name: West pavilion
     center: cp_br
     floor: ff_bedroom
     plan:
@@ -768,7 +770,7 @@ elements:
     src: {sheet: foundation, basis: rule, confidence: medium, note: glazing drawn between these two points}
 
 site:
-  location: {latitude: 36.2363992, longitude: -121.8046877, utc_offset: -7, note: "Big Sur, California (the map link the owner sent): a bench on the coast ridge above Pfeiffer Beach, 159 m up, forest behind and the Pacific below"}
+  location: {latitude: 36.2363992, longitude: -121.8046877, utc_offset: -7, note: "Big Sur, California (the map link the owner sent): a bench on the coast ridge above Pfeiffer Beach, 159 m up; the canyon falls away north of the pad, the Pacific below to the south-west"}
   true_north: 225deg
   grade: fin_grade
   terrain:
@@ -777,7 +779,10 @@ site:
     blend: 30'-0"
     extent: 1968'-6"  # 600 m each way of surveyed ground at 1 m; 6 km beyond at 15 m
     clear: 130'-0"  # the pin is on a bench with two houses, a pool and drives; the new house replaces them
-    mow: 60'-0"  # dry grass, mown, round the house
+    # the graded pad of the owner's photograph: bare earth from where the
+    # photographer stood (about 31 m south of the house's middle) to the
+    # retaining wall at the top of the canyon slope, about 13 m north of it
+    bare: [[152'-11", 9'-3"], [69'-5", 92'-9"], [4'-6", 74'-2"], [-44'-3", 20'-10"], [-51'-2", -23'-3"], [-9'-5", -69'-8"], [34'-8", -85'-10"], [99'-7", -58'-0"]]
     seed: 7
     ground: ground_site
   planting:
@@ -787,18 +792,40 @@ site:
     - {polyhaven: island_tree_02, count: 700, near: 30'-0", far: 1500'-0", spacing: 22'-0", scale: [1.6, 2.4], cover: canopy}
     - {polyhaven: island_tree_03, count: 500, near: 30'-0", far: 1500'-0", spacing: 22'-0", scale: [1.6, 2.4], cover: canopy}
     - {polyhaven: fir_tree_01, count: 250, near: 60'-0", far: 1500'-0", spacing: 30'-0", scale: [1.2, 1.8], cover: canopy, note: "conifer stand-in for redwood and Douglas fir in the canyon forest"}
+    # the conifers of the owner's photograph, placed by where their tops
+    # stand in it against the surveyed ground: about 20 m tall, a few big ones
+    # close off the north-west corner (on the photograph's left), the rest
+    # further down the canyon slope, low enough that the mountain shows over
+    # them. The fir (14 to 19 m as modelled) stands in for whatever they are.
+    # The photograph wins over the site cameras' clear lines of sight here
+    - {polyhaven: fir_tree_01, count: 24, near: 22'-0", far: 100'-0", spacing: 15'-0", scale: [1.3, 1.6], bearing: [290deg, 345deg], clear_views: false, note: "the big trees on the left of the owner's photograph, about 20 m north-west of the middle"}
+    - {polyhaven: fir_tree_01, count: 220, near: 60'-0", far: 300'-0", spacing: 14'-0", scale: [1.1, 1.4], bearing: [335deg, 65deg], clear_views: false, note: "the dense stand down the slope beyond the pad, across the middle and right of the photograph"}
     - {polyhaven: tree_small_02, count: 60, near: 30'-0", far: 600'-0", spacing: 30'-0", scale: [1.3, 1.8], cover: scrub}
     - {polyhaven: shrub_01, count: 1800, near: 6'-0", far: 800'-0", spacing: 6'-0", scale: [2.5, 4.0], cover: scrub, note: "coastal scrub (sage, coyote brush) stand-ins"}
     - {polyhaven: shrub_02, count: 1800, near: 6'-0", far: 800'-0", spacing: 6'-0", scale: [2.5, 4.0], cover: scrub}
     - {polyhaven: shrub_04, count: 1500, near: 6'-0", far: 800'-0", spacing: 6'-0", scale: [2.5, 4.0], cover: scrub}
-    - {polyhaven: grass_medium_01, count: 80000, near: 4'-0", far: 200'-0", scale: [1.6, 2.6], controls: {Dead Amount: 0.85}, cover: grass, note: "bunch grass, gone to straw by September"}
+    - {polyhaven: grass_medium_01, count: 80000, near: 4'-0", far: 200'-0", scale: [1.6, 2.6], controls: {Dead Amount: 0.85}, cover: grass, note: "bunch grass, gone to straw by late summer"}
     - {polyhaven: grass_medium_02, count: 90000, near: 4'-0", far: 160'-0", scale: [0.8, 1.4], controls: {Dead Amount: 0.7}, note: "also under the scrub and along the paths"}
     - {polyhaven: boulder_01, count: 10, near: 25'-0", far: 600'-0", spacing: 30'-0", scale: [0.5, 1.0], cover: bare}
     - {polyhaven: rock_07, count: 20, near: 15'-0", far: 600'-0", spacing: 15'-0", cover: bare}
     - {polyhaven: rock_09, count: 20, near: 15'-0", far: 600'-0", spacing: 15'-0", cover: bare}
-  sun: {date: "2026-09-20", time: "15:45"}  # when the computed sun stands about as high as the sky photo's (38 degrees)
-  sky: {hdri: kloofendal_38d_partly_cloudy_puresky, resolution: 4k}
-  src: {basis: rule, confidence: medium, note: "the house stands at the map pin, turned as the drawings' north arrow turns it, on a pad graded into the surveyed ground; ground, sea and where plants grow come from USGS elevation and aerial photographs; the plants themselves are Poly Haven stand-ins for the real species, and the sky is a photograph from elsewhere. Textures and models from polyhaven.com (CC0)"}
+  # a clear late-summer morning, as in the owner's photograph: the sun high in
+  # the south-east, about as high as the sky photograph's own (53 degrees)
+  sun: {date: "2026-08-25", time: "11:15"}
+  # visibility: the ridges 10 km off are dark in the photograph, barely blue
+  sky: {hdri: pizzo_pernice_puresky, resolution: 4k, visibility_km: 70}
+  photos:
+    - name: owners-photo
+      file: photos/site-north.jpg
+      at: [78'-10", 51'-8"]  # about 31 m due south of the house's middle
+      eye: 5'-3"
+      heading: 355.55deg
+      pitch: 6.5deg
+      roll: -2.25deg
+      fov: 42.86deg
+      note: "the pad during construction, looking north over the canyon to the Santa Lucia ridges; the red lines are the owner's sketch of the left bedroom and its neighbour"
+      src: {basis: measured, confidence: medium, note: "heading, tilt, roll and angle of view fitted to 138 points of the photograph's skyline against USGS elevation out to 20 km (0.05 degrees rms; the next best heading, 316, fits two and a half times worse); the skyline fits equally well anywhere within 50 m of the pin and falls apart beyond, as the bench's edge hides the ridges. The spot is where the sketched left bedroom (the south pavilion) and its neighbour stand at their sketched bearings"}
+  src: {basis: rule, confidence: medium, note: "the house stands at the map pin, turned as the drawings' arrow turns it; the owner's photograph of the pad agrees: the skyline puts the photographer on this bench, and from there the sketched bedrooms stand where the plan puts the south and south-east pavilions. Ground, sea and where plants grow come from USGS elevation and aerial photographs; the plants are Poly Haven stand-ins for the real species, and the sky is a photograph from elsewhere. Textures and models from polyhaven.com (CC0)"}
 floors:
   gap_fill: 5'-0"
 

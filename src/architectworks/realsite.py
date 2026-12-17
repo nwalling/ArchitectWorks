@@ -141,6 +141,7 @@ class Ground:
         self._img: dict[str, Any] = {}
         self.clearing: tuple | None = None
         self.mown: tuple | None = None
+        self.bare: Any = None
 
     # plan (X, Y) <-> map
     def to_pixel(self, name: str, X, Y):
@@ -203,9 +204,22 @@ class Ground:
         marshal asks for round a house in the hills, kept mown."""
         self.mown = (dist, r)
 
+    def lay_bare(self, dist) -> None:
+        """Bare earth inside an outline (``dist``: signed distance from it,
+        negative inside), whatever the photographs show: a graded pad or
+        yard. The edge wanders a metre or two (bare_inside)."""
+        self.bare = dist
+
+    def bare_inside(self, X, Y):
+        """Plan points on the bare ground of lay_bare."""
+        _, np = _cv()
+        if self.bare is None:
+            return np.zeros(np.shape(X), bool)
+        return self.bare(X, Y) + ragged(X, Y, 1.5) < 0
+
     def classes(self, X, Y, rgb=None, ir=None, z=None):
-        """Land cover at plan points (an index into COVER), mown ground
-        included."""
+        """Land cover at plan points (an index into COVER), mown and bare
+        ground included."""
         _, np = _cv()
         rgb = self.sample("photo_near", X, Y) if rgb is None else rgb
         ir = self.sample("infrared_near", X, Y) if ir is None else ir
@@ -214,6 +228,8 @@ class Ground:
         if self.mown is not None:
             dist, r = self.mown
             c[(dist(X, Y) + ragged(X, Y) < r) & (c != COVER.index("water"))] = COVER.index("grass")
+        if self.bare is not None:
+            c[self.bare_inside(X, Y) & (c != COVER.index("water"))] = COVER.index("bare")
         return c
 
     def find_patch(self, dist, r1: float, box: tuple[float, float, float, float], reach: float, step: float = 8.0):

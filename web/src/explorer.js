@@ -79,7 +79,8 @@ async function main() {
   q.anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.08, 20000);
+  const FOV = 62;
+  const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.08, 20000);
   const haze = S.haze || { rgb: [0.6, 0.65, 0.7], density: 1.5e-4, law: 'exp' };
   if (haze.law === 'exp') {
     // the Blender renders' law (landscape.add_haze): of a surface's light,
@@ -245,6 +246,13 @@ async function main() {
     const v = views[i];
     if (!v) return;
     mark(i);
+    // a photograph's viewpoint brings its own angle of view (across the
+    // width); the others the explorer's usual one
+    const vfov = v.hfov
+      ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(v.hfov) / 2) / camera.aspect))
+      : FOV;
+    camera.fov = THREE.MathUtils.clamp(vfov, 20, 85);
+    camera.updateProjectionMatrix();
     const mode = v.fly ? 'orbit' : 'walk';
     if (now) {
       camera.position.copy(v.eye);

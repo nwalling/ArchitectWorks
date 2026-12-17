@@ -14,8 +14,10 @@ plants where the photograph shows them.
 
 from __future__ import annotations
 
+import json
 import math
 import os
+import zlib
 
 import bpy
 import numpy as np
@@ -136,6 +138,14 @@ class RealTerrain(Terrain):
         mow = site["terrain"].get("mow_m", 0.0)
         if mow > 0:
             self.G.mow(lambda X, Y: _seg_distance(X, Y, site["outline"]), mow)
+        bare = site["terrain"].get("bare") or []
+        if len(bare) >= 3:
+            ring = [list(map(float, q)) for q in bare] + [list(map(float, bare[0]))]
+            self.G.lay_bare(lambda X, Y: _seg_distance(X, Y, [ring]))
+
+    def bare(self, X, Y):
+        """Points on the bare pad, where nothing is planted."""
+        return self.G.bare_inside(X, Y)
 
     def survey(self, X, Y):
         """Survey heights, relative to the datum, with the sea floor pushed
@@ -238,6 +248,13 @@ def ground_from_photo(mat, tex: dict, detail_lum: float) -> None:
 
 
 HAZE = 1.5e-4  # extinction per metre: about 26 km visibility, a clear day on the coast
+
+
+def haze_per_m(site: dict) -> float:
+    """Extinction per metre for the sky's visibility (Koschmieder: a dark
+    object fades to 2% contrast at 3.912 / extinction)."""
+    km = ((site.get("sky") or {}).get("visibility_km")) or 3.912 / HAZE / 1000.0
+    return 3.912 / (km * 1000.0)
 
 
 def horizon_radiance(hdr: str) -> tuple[float, float, float]:
@@ -375,7 +392,9 @@ def build_terrain(site: dict, coll, material, ground: dict | None = None) -> Ter
     uvs = verts[vidx][:, :2]  # metres: the shader scales to the texture's tile
     uv.data.foreach_set("uv", uvs.ravel())
     if isinstance(T, RealTerrain):
-        folder = os.path.join(T.G.dir, f"plan_{site['true_north_deg']:.2f}_{T.cx:.2f}_{T.cy:.2f}_clear{site['terrain'].get('clear_m', 0.0):.1f}_mow{site['terrain'].get('mow_m', 0.0):.1f}_season3")
+        bare = site["terrain"].get("bare") or []
+        tag = f"_bare{zlib.crc32(json.dumps(bare).encode()):08x}" if bare else ""
+        folder = os.path.join(T.G.dir, f"plan_{site['true_north_deg']:.2f}_{T.cx:.2f}_{T.cy:.2f}_clear{site['terrain'].get('clear_m', 0.0):.1f}_mow{site['terrain'].get('mow_m', 0.0):.1f}{tag}_season3")
         os.makedirs(folder, exist_ok=True)
         T.textures = ground_textures(T, folder)
         for key, g in T.textures.items():
@@ -423,6 +442,14 @@ def in_view(px, py, views, margin: float = 0.0) -> np.ndarray:
     return hit
 
 
+def in_sector(T: Terrain, px, py, b0: float, b1: float) -> np.ndarray:
+    """Points whose compass bearing from the middle of the building lies
+    clockwise from ``b0`` to ``b1`` (degrees)."""
+    a = np.degrees(np.arctan2(np.asarray(py) - T.cy, np.asarray(px) - T.cx))
+    bearing = (T.site["true_north_deg"] - a) % 360.0
+    return (bearing - b0) % 360.0 <= (b1 - b0) % 360.0
+
+
 def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
     """Points (x, y) between ``near`` and ``far`` from the outline, at least
     ``spacing`` apart; returns as many as fit, up to ``count``. Spaced
@@ -438,6 +465,10 @@ def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
         p = np.stack([T.cx + rng.uniform(-R, R, n), T.cy + rng.uniform(-R, R, n)], 1)
         d = _seg_distance(p[:, 0], p[:, 1], T.site["outline"])
         band = (d >= plant["near_m"]) & (d <= plant["far_m"])
+        if plant.get("bearing"):
+            band &= in_sector(T, p[:, 0], p[:, 1], *plant["bearing"])
+        if hasattr(T, "bare"):
+            band &= ~T.bare(p[:, 0], p[:, 1])
         p, d = p[band], d[band]
         if isinstance(T, RealTerrain) and len(p):
             from architectworks.realsite import COVER
@@ -451,8 +482,12 @@ def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
             # than stopping along a line
             near, far = plant["near_m"], plant["far_m"]
             p = p[rng.uniform(0, 1, len(p)) < 1.0 - _smoothstep(near + 0.5 * (far - near), far, d)]
-        if sp > 0 and views:
+        if sp > 0 and views and plant.get("clear_views", True):
             p = p[~in_view(p[:, 0], p[:, 1], views, margin=0.6 * sp)]
+        elif sp > 0 and views:
+            # a stand the photographs show: only the cameras' own spots
+            for (cx, cy), _, _ in views:
+                p = p[np.hypot(p[:, 0] - cx, p[:, 1] - cy) > 3.0 + 0.6 * sp]
         if sp > 0:
             # at least ``sp`` apart: a grid of cells ``sp`` wide, and each
             # new point checked against the points in the nine round it
@@ -525,21 +560,39 @@ def set_controls(source, controls: dict) -> list[str]:
     return hit
 
 
-def plant(T: Terrain, coll, sources_parent, model_blend: str, spec: dict, seed: int, log, views=None) -> int:
+def plant_source(sources_parent, model_blend: str, spec: dict, log):
+    """The model's collection, loaded once: a second planting of the same
+    model with the same material controls shares the first one's meshes
+    (a fir is 200 MB of leaves; two copies of it are what tips a render
+    out of memory)."""
     mid = spec["polyhaven"]
+    controls = spec.get("controls") or {}
+    key = json.dumps([mid, model_blend, controls], sort_keys=True)
+    for c in sources_parent.children:
+        if c.get("aw_key") == key:
+            return c
     with bpy.data.libraries.load(model_blend, link=False) as (src, dst):
         want = next((c for c in (f"{mid}_LOD0", f"{mid}_static", mid) if c in src.collections), None)
         if want is None:
             log(f"site: {mid} has none of the expected collections; skipped")
-            return 0
+            return None
         dst.collections = [want]
     source = dst.collections[0]
     source.name = f"SITE_SRC_{mid}"
-    if spec.get("controls"):
-        hit = set_controls(source, spec["controls"])
+    source["aw_key"] = key
+    if controls:
+        hit = set_controls(source, controls)
         if not hit:
-            log(f"site: {mid} has no material inputs named {sorted(spec['controls'])}")
+            log(f"site: {mid} has no material inputs named {sorted(controls)}")
     sources_parent.children.link(source)
+    return source
+
+
+def plant(T: Terrain, coll, sources_parent, model_blend: str, spec: dict, seed: int, log, views=None) -> int:
+    mid = spec["polyhaven"]
+    source = plant_source(sources_parent, model_blend, spec, log)
+    if source is None:
+        return 0
     variants = len(source.objects)
     pts = scatter(T, spec, seed, views)
     if len(pts) == 0:
@@ -650,7 +703,9 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
         if not blend:
             counts[p["polyhaven"]] = "not fetched"
             continue
-        counts[p["polyhaven"]] = plant(T, coll, sources, blend, p, site["terrain"]["seed"] * 1000 + k, log, views)
+        n = plant(T, coll, sources, blend, p, site["terrain"]["seed"] * 1000 + k, log, views)
+        was = counts.get(p["polyhaven"])
+        counts[p["polyhaven"]] = was + n if isinstance(was, int) else n
     make_paths_absolute()
     for lc in bpy.context.view_layer.layer_collection.children:
         if lc.name == "SITE_SOURCES":
@@ -660,10 +715,11 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
         matte(ground)
     if sky["kind"] == "hdri":
         haze = horizon_radiance((assets or {})["sky"]["hdr"])
+        beta = haze_per_m(site)
         for m in (ground, bpy.data.materials.get("M_Sea")):
             if m is not None:
-                add_haze(m, haze)
-        sky["haze"] = {"per_m": HAZE, "colour": [round(v, 3) for v in haze]}
+                add_haze(m, haze, beta)
+        sky["haze"] = {"per_m": beta, "colour": [round(v, 3) for v in haze]}
     scene = bpy.context.scene
     for vt in ("AgX", "Filmic", "Standard"):
         try:

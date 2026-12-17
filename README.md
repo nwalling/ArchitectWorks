@@ -158,9 +158,9 @@ The owner sent a map pin: 36.2364° N, 121.8047° W, a bench on the Big Sur coas
 - **Ground.** USGS 3DEP elevation at 1 m for 600 m round the pin, and at 15 m out to 6 km. The house sits on a pad graded into it at the survey's median height under the footprint, so cut and fill roughly balance, and the drawings' finished grade still holds at the walls.
 - **The sea.** Where the survey says sea level is. The Pacific is a plane at 0 m that carries on to the horizon, which is also how the Pacific does it.
 - **Colour, and what grows where.** NAIP aerial photographs: natural colour at 0.5 m, false-colour infrared at 1 m. Near infrared against red (NDVI) sorts every metre into tree canopy, scrub, grass, bare ground and water, and each planting entry grows only on its `cover`: trees where the photograph shows canopy, coastal scrub where it shows scrub, and so on. The photographs were flown in a greener month through a camera with opinions, so they are regraded to September: straw for the grass, grey-green for the sage, the dark of oak and redwood, tan for the roads. The real trails, ridges and shadows stay where they are.
-- **The clearing.** The pin lands on an existing house, a pool and two drives, which the aerial photograph would otherwise paint flat round the new house like a very detailed rug. Within `clear` (130 ft) of the building, the photographs and the cover read from them are swapped for a patch of hillside from nearby. The patch is chosen so that the ground round *it* looks like the ground round the house, place for place, and the seam doesn't show. No trees within 30 ft: California's defensible-space rule, zone 1, and the fire marshal is not someone to argue with about trees.
-- **Haze.** Distant ground and sea fade toward the sky photograph's own horizon at 1.5×10⁻⁴ per metre (about 26 km visibility, a clear day on the coast), in the materials themselves, so the renders and the web explorer fade alike.
-- **Still stand-ins.** The plants are Poly Haven models, not the real species: broadleaf trees stand in for coast live oak and bay laurel, a fir for the redwoods in the canyon. The sky is a photograph of somewhere else entirely, turned so its sun stands where the Big Sur sun does at 3:45 pm on 20 September.
+- **The clearing.** The pin lands on an existing house, a pool and two drives, which the aerial photograph would otherwise paint flat round the new house like a very detailed rug. Within `clear` (130 ft) of the building, the photographs and the cover read from them are swapped for a patch of hillside from nearby. The patch is chosen so that the ground round *it* looks like the ground round the house, place for place, and the seam doesn't show. Inside that, `bare` outlines the graded pad itself (see the owner's photograph, below), where nothing grows. No trees within 30 ft of the house, California's defensible-space rule, zone 1, except the stand of conifers that the photograph shows already standing just over the pad's north edge; that conversation is between the trees and the fire marshal.
+- **Haze.** Distant ground and sea fade toward the sky photograph's own horizon, in the materials themselves, so the renders and the web explorer fade alike. How fast is set by the sky's `visibility_km` (the distance at which a dark hill fades into the air; 26 km if not given, a clear day on the coast). This site's is 70 km, because in the owner's photograph the ridges 10 km away are dark and only faintly blue, which is how Big Sur looks the morning after a wind has been through.
+- **Still stand-ins.** The plants are Poly Haven models, not the real species: broadleaf trees stand in for coast live oak and bay laurel, a fir for the redwoods in the canyon. The sky is a clear one photographed somewhere else entirely, turned so its sun stands where the Big Sur sun does at 11:15 am on 25 August, about when and how the owner's photograph was taken.
 
 ```bash
 aw assets projects/example-house/house.yaml                 # textures, plants, sky, and the USGS ground
@@ -188,6 +188,37 @@ python -m http.server -d projects/example-house/out/house/web 8000   # then open
 Drag to look, W A S D or the arrows to walk, click the ground to go there, or switch to Orbit. Long-press any part of the house to see which sheet it came from. The viewer's source is in `web/src` (three.js); the build bundles it with esbuild, which needs Node and one `npm ci` in `web/`.
 
 Some hosts serve only the file types a web page is expected to have, and look at a `.glb` the way a maître d' looks at flip-flops. `aw web house.yaml --text-copy DIR` writes a copy of the page for them, with every `.glb`, `.bin` and `.hdr` written out as base64 in a `NAME.b64.txt` beside it. The page reads the list from `scene.json` and decodes them as they arrive. The copy is about a fifth larger, so keep the plain one wherever a server will take it.
+
+### The owner's photograph
+
+The owner then sent a photograph of the actual pad, mid-construction: footings, rebar, a sawhorse table doing its best, a low block wall, a wall of tall conifers, golden hills and one large dark mountain, all under a sky with nothing in it. Two red pavilions were drawn on it by hand, with the note that the one on the left is the bedroom. This raised two questions: where was the photographer standing, and which of the four pavilions is "the left one"?
+
+**Where the camera was.** A photograph's skyline is a fingerprint of where it was taken, because mountains are famously reluctant to move. 138 points along this one's ridgeline were traced and fitted against a horizon computed from USGS elevation out to 20 km (`elevation.nationalmap.gov`, at 1 m, 15 m and 40 m). The fit:
+
+| | |
+| --- | --- |
+| Looking | 355.6° (just west of due north) |
+| Tilted | 6.5° up, rolled 2.25° clockwise |
+| Angle of view | 42.9° across (about a 46 mm lens on full frame) |
+| Misfit | 0.05° rms over the whole skyline |
+| Next best heading | 316°, which fits two and a half times worse and looks it |
+
+The skyline fits equally well anywhere within about 50 m of the map pin and falls apart beyond, where the bench's own edge starts hiding the ridges. So the pin is right, and so is the drawings' north arrow.
+
+**Which bedroom.** The skyline says which way the camera looked but not exactly where it stood, so the sketch settles that: the two red pavilions sit at bearings 357° and 10° in the frame, and the only spot on the bench from which two of the plan's pavilions stand at those bearings is about 31 m due south of the house's middle (today, roughly where the pool is). From there the left sketch is the plan's **south pavilion**, 24 m away, and the right one is the south-east pavilion beside it. The pavilions are now named by the compass, since "north-east" turned out to have been a label applied by someone looking at the sheet rather than the sun:
+
+| Sheet position (id) | Was called | Now called |
+| --- | --- | --- |
+| top right (`pav_tr`) | North-east pavilion | Left bedroom, the south pavilion |
+| top left (`pav_tl`) | North-west bedroom pavilion | South-east pavilion |
+| middle (`pav_center`) | Center pavilion | Centre pavilion |
+| bottom right (`pav_br`) | South-east pavilion | West pavilion |
+
+**What changed to match it.** The `photos` entry in the spec puts a camera where the photograph was taken; it renders through exactly that lens, roll and all, and `aw build` lays the render beside the photograph. The pad is bare graded earth out to the retaining wall (`bare`, in plan coordinates). The conifers are placed by the photograph too: where each tree top stands in it, against the surveyed ground, says how far off and how tall. They come out about 20 m tall, a few big ones close off the north-west corner (the photograph's left) and a dense stand further down the canyon slope, low enough that the mountain shows over them. `bearing` keeps a planting to a compass sector, and `clear_views: false` lets it stand where a site camera would rather it didn't, since the photograph has the last word on where the trees are. The sky is clear, and the sun is a late-summer morning one, high in the south-east.
+
+![The owner's photograph and the model through the same camera](docs/site/owners-photo.compare.jpg)
+
+In Blender the camera is `owners-photo` in the `VIEWS` collection; in the web explorer it is the viewpoint called *As photographed*. The retaining wall, the footings and the sawhorse are not modelled; the house is drawn finished, since that is rather the point.
 
 ## Phase 0 status
 

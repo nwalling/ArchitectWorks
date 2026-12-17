@@ -23,7 +23,7 @@ import sys
 import time
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 FBX_SETTINGS = {
     # Unit scale stays 1.0 in Blender (metres). The FBX carries a unit scale
@@ -723,9 +723,29 @@ SITE_SHOTS = {
 }
 
 
+SITE_PHOTOS: list[dict] = []  # the site's photographs (resolved), each with the camera that took it
+
+
+def photo_lens(ph: dict) -> float:
+    """Focal length (mm, on a 36 mm wide sensor) for the photograph's angle
+    of view across its width."""
+    return 18.0 / math.tan(math.radians(ph["fov_deg"]) / 2.0)
+
+
+def photo_rotation(ph: dict) -> Quaternion:
+    """The camera's turn: looking along the heading, tilted up by the
+    pitch, then turned about the line of sight by the roll (counter-
+    clockwise as the photographer sees it, which is +Z, behind the lens)."""
+    dx, dy = ph["direction"]
+    p = math.radians(ph["pitch_deg"])
+    d = Vector((dx * math.cos(p), dy * math.cos(p), math.sin(p)))
+    return d.to_track_quat("-Z", "Y") @ Quaternion((0.0, 0.0, 1.0), math.radians(ph["roll_deg"]))
+
+
 def site_cameras() -> dict[str, tuple[Vector, Vector, float, float]]:
     """name -> (location, target, lens, half the building's span), from the
-    built geometry."""
+    built geometry; then a camera for each site photograph, standing where
+    it was taken (its target 30 m along the line of sight)."""
     corners = building_corners()
     xs, ys = [c.x for c in corners], [c.y for c in corners]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
@@ -750,6 +770,12 @@ def site_cameras() -> dict[str, tuple[Vector, Vector, float, float]]:
             g = T.height(loc.x + t * (target.x - loc.x), loc.y + t * (target.y - loc.y))
             loc.z = max(loc.z, float(np.max((g + 0.5 - t * target.z) / (1.0 - t))))
         out[name] = (loc, target, lens, span / 2)
+    for ph in SITE_PHOTOS:
+        x, y = ph["at"]
+        ground = float(T.height(np.array([x]), np.array([y]))[0]) if T is not None and hasattr(T, "G") else 0.0
+        loc = Vector((x, y, ground + ph["eye_m"]))
+        look = photo_rotation(ph) @ Vector((0.0, 0.0, -1.0))
+        out[ph["name"]] = (loc, loc + look * 30.0, photo_lens(ph), span / 2)
     return out
 
 
@@ -772,6 +798,12 @@ def place_site_cameras() -> dict:
         cam.data.clip_end = 50_000.0  # the far survey is 6 km out, the sea's horizon farther
         cam.location = loc
         cam.rotation_euler = (target - loc).to_track_quat("-Z", "Y").to_euler()
+        ph = next((p for p in SITE_PHOTOS if p["name"] == name), None)
+        if ph is not None:
+            cam.data.sensor_fit = "HORIZONTAL"
+            cam.data.sensor_width = 36.0
+            cam.rotation_euler = photo_rotation(ph).to_euler()
+            cam["aw_photo"] = ph.get("file", "")
         out[name] = cam
     if out:
         scene.camera = out.get("site-southwest") or next(iter(out.values()))
@@ -791,10 +823,18 @@ def render_site_shots(resolved: dict, out_dir: str, samples: int) -> list[str]:
     out = []
     for name, cam in place_site_cameras().items():
         scene.camera = cam
+        ph = next((p for p in SITE_PHOTOS if p["name"] == name), None)
+        w, h = 1800, 1050
+        if ph is not None and ph.get("size"):
+            # the photograph's own shape, so the two can be laid side by side
+            pw, ph_h = ph["size"]
+            w, h = 1400, int(round(1400 * ph_h / pw))
+        scene.render.resolution_x, scene.render.resolution_y = w, h
         path = os.path.join(out_dir, "preview", name + ".png")
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
         out.append(os.path.relpath(path, out_dir))
+    scene.render.resolution_x, scene.render.resolution_y = 1800, 1050
     return out
 
 
@@ -989,9 +1029,10 @@ def main(argv: list[str]) -> int:
         mats = {m.name: m for m in bpy.data.materials}
         # keep the eye-level shots' foregrounds clear of shrubs and trees
         # (the high shots only need the air round the camera clear)
+        SITE_PHOTOS[:] = resolved["site"].get("photos") or []
         views = []
         for name, (loc, tgt, _, half) in site_cameras().items():
-            if SITE_SHOTS[name][2] >= 5.0:
+            if name in SITE_SHOTS and SITE_SHOTS[name][2] >= 5.0:
                 tgt, half = loc + (tgt - loc).normalized() * 6.0, 0.0
             views.append(((loc.x, loc.y), (tgt.x, tgt.y), half))
         report["site"] = landscape.build_site(resolved["site"], assets, mats, log, views=views)
