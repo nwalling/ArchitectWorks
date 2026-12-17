@@ -175,7 +175,7 @@ aw build projects/example-house/house.yaml --preview --web  # about 35 minutes o
 | --- | --- |
 | ![From the air](docs/site/bigsur-aerial.jpg) | ![North-west](docs/site/bigsur-northwest.jpg) |
 
-![The house close to, on its mown clearing](docs/site/bigsur-house.jpg)
+![The house close to, on its graded pad](docs/site/bigsur-house.jpg)
 
 **Walking round it in Blender.** Open `out/house/generated.blend`. It opens looking through the south-west camera, with Cycles set up, so F12 renders what the previews show. The other viewpoints are cameras in the `VIEWS` collection: select one and press Ctrl+Numpad 0 to look through it. To walk, choose View > Navigation > Walk Navigation (Shift+`): the mouse looks, W A S D walk, Q and E go down and up, Tab switches between walking (with gravity) and flying, Shift hurries, and the scroll wheel sets the pace. Click to stay where you are, right-click to go back. Viewport shading set to Rendered shows Cycles live; on a CPU it sharpens over a few seconds each time you stop.
 
