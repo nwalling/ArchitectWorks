@@ -255,10 +255,24 @@ def textured(mat: bpy.types.Material, tex: dict, rgb: tuple[float, float, float]
     links.new(colour, bsdf.inputs["Base Color"])
     if rough is not None:
         links.new(rough.outputs["Color"], bsdf.inputs["Roughness"])
+    normal = None
     if nor is not None:
         nmap = nodes.new("ShaderNodeNormalMap")
         links.new(nor.outputs["Color"], nmap.inputs["Color"])
-        links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+        normal = nmap.outputs["Normal"]
+    disp = image("disp", True) if tex.get("relief_m") else None
+    if disp is not None:
+        # the joints and courses catch the low sun: bump from the height map,
+        # on top of the photo's own normal map
+        bump = nodes.new("ShaderNodeBump")
+        bump.inputs["Distance"].default_value = tex["relief_m"]
+        bump.inputs["Strength"].default_value = 1.0
+        links.new(disp.outputs["Color"], bump.inputs["Height"])
+        if normal is not None:
+            links.new(normal, bump.inputs["Normal"])
+        normal = bump.outputs["Normal"]
+    if normal is not None:
+        links.new(normal, bsdf.inputs["Normal"])
 
 
 def make_materials(materials: dict, assets: dict | None = None) -> dict[str, bpy.types.Material]:
@@ -277,10 +291,20 @@ def make_materials(materials: dict, assets: dict | None = None) -> dict[str, bpy
         except AttributeError:
             pass
         bsdf = mat.node_tree.nodes.get("Principled BSDF") if mat.node_tree else None
+        clear = m.get("transmission", 0.0) > 0.0
         if bsdf is not None:
             bsdf.inputs["Base Color"].default_value = (r, g, b, 1.0)
-            bsdf.inputs["Roughness"].default_value = 0.15 if m["translucent"] else 0.7
-            if m["translucent"]:
+            bsdf.inputs["Roughness"].default_value = m.get("roughness", 0.15 if m["translucent"] else 0.7)
+            bsdf.inputs["Metallic"].default_value = m.get("metallic", 0.0)
+            if clear:
+                # real glass: it refracts and reflects by Fresnel, instead of
+                # fading by opacity (which is what Unreal's translucent gets)
+                for name_ in ("Transmission Weight", "Transmission"):
+                    if name_ in bsdf.inputs:
+                        bsdf.inputs[name_].default_value = m["transmission"]
+                        break
+                bsdf.inputs["IOR"].default_value = m.get("ior", 1.5)
+            elif m["translucent"]:
                 bsdf.inputs["Alpha"].default_value = a
             pattern = {"rubble": rubble, "shingles": shingles}.get(m.get("pattern"))
             if name in tex_for:
@@ -294,7 +318,7 @@ def make_materials(materials: dict, assets: dict | None = None) -> dict[str, bpy
                     pattern(mat, (r, g, b))
                 except (KeyError, AttributeError, RuntimeError) as err:  # node names differ between Blender versions
                     log(f"warning: no {m['pattern']} pattern for {name}: {err}")
-        if m["translucent"]:
+        if m["translucent"] and not clear:
             for attr, value in (("surface_render_method", "BLENDED"), ("blend_method", "BLEND")):
                 try:
                     setattr(mat, attr, value)
@@ -527,13 +551,16 @@ def render_preview(resolved: dict, out_dir: str, samples: int) -> str:
             bg.inputs["Color"].default_value = (0.78, 0.83, 0.88, 1.0)
             bg.inputs["Strength"].default_value = 0.45
 
-    scene.render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
-    scene.cycles.samples = samples
-    try:
-        scene.cycles.use_denoising = True
-    except AttributeError:
-        pass
+    if has_site:
+        photoreal(scene, samples)
+    else:
+        scene.render.engine = "CYCLES"
+        scene.cycles.device = "CPU"
+        scene.cycles.samples = samples
+        try:
+            scene.cycles.use_denoising = True
+        except AttributeError:
+            pass
     scene.render.resolution_x, scene.render.resolution_y = 1600, 1000
     scene.render.film_transparent = False
     if not has_site:
@@ -562,6 +589,122 @@ def render_preview(resolved: dict, out_dir: str, samples: int) -> str:
     scene.render.filepath = stem + "-top.png"
     bpy.ops.render.render(write_still=True)
     return stem + ".png"
+
+
+def photoreal(scene, samples: int, exposure: float | None = None) -> None:
+    """Cycles set up for glass, sun and sky: enough bounces for light to
+    pass through two panes and back, no caustics (they only add noise),
+    adaptive sampling and denoising, AgX with a little more contrast."""
+    scene.render.engine = "CYCLES"
+    c = scene.cycles
+    c.device = "CPU"
+    c.samples = samples
+    c.use_adaptive_sampling = True
+    c.adaptive_threshold = 0.015
+    c.use_denoising = True
+    for attr, value in (("denoiser", "OPENIMAGEDENOISE"), ("denoising_input_passes", "RGB_ALBEDO_NORMAL"), ("denoising_prefilter", "ACCURATE")):
+        try:
+            setattr(c, attr, value)
+        except (AttributeError, TypeError):
+            pass
+    c.max_bounces, c.diffuse_bounces, c.glossy_bounces = 12, 4, 6
+    c.transmission_bounces, c.transparent_max_bounces, c.volume_bounces = 12, 32, 0
+    c.caustics_reflective = c.caustics_refractive = False
+    c.blur_glossy = 1.0
+    c.sample_clamp_indirect = 10.0
+    for vt in ("AgX", "Filmic", "Standard"):
+        try:
+            scene.view_settings.view_transform = vt
+            break
+        except TypeError:
+            continue
+    for look in ("AgX - Medium High Contrast", "AgX - Base Contrast", "None"):
+        try:
+            scene.view_settings.look = look
+            break
+        except TypeError:
+            continue
+    if exposure is not None:
+        scene.view_settings.exposure = exposure
+
+
+def finish(scene, haze_rgb: list[float] | None, haze: float = 0.45, depth_m: float = 2500.0) -> bool:
+    """Compositing: aerial perspective (distant ground fades toward the
+    sky's horizon colour, by the mist pass; the sky itself is left alone)
+    and a faint bloom on the brightest glints. Returns False if this
+    Blender's compositor API is not the one expected, or there is no EGL
+    for it: Blender 5's compositor needs an OpenGL context even in the
+    background, and without libEGL it exits mid-render (on Linux, install
+    libegl1 and libegl-mesa0)."""
+    import ctypes.util
+
+    if sys.platform.startswith("linux") and ctypes.util.find_library("EGL") is None:
+        log("warning: no libEGL, so no compositing finish (haze, bloom)")
+        return False
+    try:
+        vl = scene.view_layers[0]
+        vl.use_pass_mist = True
+        ms = scene.world.mist_settings
+        ms.start, ms.depth, ms.falloff = 30.0, depth_m, "LINEAR"
+        tree = bpy.data.node_groups.new("AW_Finish", "CompositorNodeTree")
+        tree.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        n, link = tree.nodes, tree.links.new
+        rl = n.new("CompositorNodeRLayers")
+        out = n.new("NodeGroupOutput")
+        colour = rl.outputs["Image"]
+        if haze_rgb:
+            amount = n.new("ShaderNodeMapRange")
+            amount.inputs["To Max"].default_value = haze
+            link(rl.outputs["Mist"], amount.inputs["Value"])
+            not_sky = n.new("ShaderNodeMath")
+            not_sky.operation = "LESS_THAN"
+            not_sky.inputs[1].default_value = 0.999
+            link(rl.outputs["Mist"], not_sky.inputs[0])
+            fac = n.new("ShaderNodeMath")
+            fac.operation = "MULTIPLY"
+            link(amount.outputs["Result"], fac.inputs[0])
+            link(not_sky.outputs["Value"], fac.inputs[1])
+            mix = n.new("ShaderNodeMix")
+            mix.data_type = "RGBA"
+            link(fac.outputs["Value"], mix.inputs["Factor"])
+            link(colour, mix.inputs["A"])
+            mix.inputs["B"].default_value = (*haze_rgb, 1.0)
+            colour = mix.outputs["Result"]
+        glare = n.new("CompositorNodeGlare")
+        for key, value in (("Type", "Bloom"), ("Quality", "High"), ("Threshold", 6.0), ("Strength", 0.25)):
+            try:
+                glare.inputs[key].default_value = value
+            except (KeyError, TypeError, AttributeError):
+                pass
+        link(colour, glare.inputs["Image"])
+        link(glare.outputs["Image"], out.inputs[0])
+        scene.compositing_node_group = tree
+        scene.render.use_compositing = True
+        return True
+    except (AttributeError, KeyError, TypeError, RuntimeError) as err:
+        log(f"warning: no compositing finish: {err}")
+        return False
+
+
+def interior_lights(resolved: dict) -> int:
+    """A warm ceiling light under each pavilion's dome: late afternoon,
+    someone is home. 2900 K, a little below the ring."""
+    comps = {c["name"] for c in resolved["components"] if "SkylightDome" in c["name"]}
+    n = 0
+    for p in resolved["placements"]:
+        if p["component"] not in comps:
+            continue
+        x, y, z = (p["matrix"][i][3] for i in range(3))
+        lamp = bpy.data.lights.new(f"Interior_{p['id']}", "AREA")
+        lamp.shape = "DISK"
+        lamp.size = 1.2
+        lamp.energy = 70.0
+        lamp.color = (1.0, 0.71, 0.43)
+        ob = bpy.data.objects.new(lamp.name, lamp)
+        ob.location = (x, y, z - 1.0)
+        bpy.context.scene.collection.objects.link(ob)
+        n += 1
+    return n
 
 
 SITE_SHOTS = {
@@ -595,7 +738,7 @@ def render_site_shots(resolved: dict, out_dir: str, samples: int) -> list[str]:
     the site, in the site's sky and sun."""
     scene = bpy.context.scene
     scene.render.film_transparent = False
-    scene.cycles.samples = samples
+    photoreal(scene, samples)
     scene.render.resolution_x, scene.render.resolution_y = 1800, 1050
     for ob in bpy.data.objects:
         if "handedness" in ob.name.lower():
@@ -798,6 +941,9 @@ def main(argv: list[str]) -> int:
         # keep the eye-level shots' foregrounds clear of shrubs and trees
         views = [((loc.x, loc.y), (tgt.x, tgt.y), half) for loc, tgt, _, half in site_cameras().values() if loc.z < 5.0]
         report["site"] = landscape.build_site(resolved["site"], assets, mats, log, views=views)
+        report["site"]["interior_lights"] = interior_lights(resolved)
+        sky = (assets or {}).get("sky") or {}
+        report["site"]["finish"] = finish(bpy.context.scene, (sky.get("sun") or {}).get("horizon_rgb"))
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out_dir, "generated.blend"), relative_remap=True)
     if args.preview:
         report["preview_png"] = os.path.relpath(render_preview(resolved, out_dir, args.samples), out_dir)

@@ -74,5 +74,6 @@ def resolve_site(spec: BuildingSpec, footprints: list) -> dict[str, Any] | None:
             for p in site.planting
         ],
         "outline": rings,
+        "sky": site.sky.model_dump() if site.sky else None,
         "source": site.src.model_dump(exclude_none=True),
     }

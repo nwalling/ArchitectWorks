@@ -65,7 +65,18 @@ def resolve(spec: BuildingSpec, *, marker: bool = True) -> dict[str, Any]:
     build_floors(spec, model)
     site = resolve_site(spec, model.footprints)
 
-    materials = {m.unreal: {"color": _hex_to_rgba(m.color, m.opacity), "translucent": m.translucent, **({"pattern": m.pattern} if m.pattern else {})} for m in spec.types.materials.values()}
+    materials = {
+        m.unreal: {
+            "color": _hex_to_rgba(m.color, m.opacity),
+            "translucent": m.translucent,
+            **({"pattern": m.pattern} if m.pattern else {}),
+            "metallic": m.metallic,
+            **({"roughness": m.roughness} if m.roughness is not None else {}),
+            "transmission": m.transmission,
+            "ior": m.ior,
+        }
+        for m in spec.types.materials.values()
+    }
     if marker:
         mesh, parts = marker_mesh()
         name = model.unique(f"SM_{spec.building.code}_AW_HandednessMarker", "Fixtures", mesh, MARKER_MATERIAL["unreal"], parts, True, {"basis": "rule", "note": "pipeline test piece, not part of the building"})

@@ -81,6 +81,7 @@ class TextureRef(Strict):
     tint: float = Field(0.0, ge=0.0, le=1.0, description="how far to pull the texture's hue toward the material colour")
     value: float = Field(1.0, gt=0.0, le=2.0, description="brightness multiplier on the texture's colour")
     macro: bool = Field(False, description="add large-scale variation, for ground that would otherwise show its repeat")
+    relief: Length | None = Field(None, description="depth of the surface relief, drawn from the set's displacement map as bump (e.g. rubble joints)")
 
 
 class Material(Strict):
@@ -90,6 +91,10 @@ class Material(Strict):
     opacity: float = 1.0
     pattern: Literal["rubble", "shingles"] | None = Field(None, description="procedural surface for previews (Blender), used when no texture is fetched")
     texture: TextureRef | None = None
+    metallic: float = Field(0.0, ge=0.0, le=1.0)
+    roughness: float | None = Field(None, ge=0.0, le=1.0, description="surface roughness where no texture gives it")
+    transmission: float = Field(0.0, ge=0.0, le=1.0, description="1 for clear glass: light passes through and refracts, instead of fading by opacity")
+    ior: float = Field(1.5, ge=1.0, le=3.0)
 
 
 class Profile(Strict):
@@ -417,6 +422,7 @@ class FlatRoof(Strict):
     circles: list[OutlineCircle] = Field([], description="round pieces added to the outline")
     trim: bool = Field(True, description="cut away wherever another roof is above this one")
     skylights: list[FlatRoofSkylight] = []
+    fascia: str | None = Field(None, description="a beam type run round the drawn edge (not where it is cut back), standing 1\" proud of the roof as a gravel stop")
     src: Source
 
 
@@ -529,6 +535,16 @@ class SiteSun(Strict):
     time: str = Field(pattern=r"^\d{2}:\d{2}$", description="local clock time")
 
 
+class SiteSky(Strict):
+    """A photographed sky (an HDRI from Poly Haven, CC0) for lighting and
+    background. It is turned so its sun stands on the sun's computed
+    bearing; its own sun height is reported against the computed one."""
+
+    hdri: str = Field(pattern=r"^[a-z0-9_]+$", description="HDRI id on polyhaven.com; 'puresky' ones have no ground in them")
+    resolution: Literal["1k", "2k", "4k", "8k"] = "4k"
+    exposure: float = Field(0.0, description="stops, applied in the render")
+
+
 class Site(Strict):
     """Where the building stands and what is round it. Without a site plan
     almost all of it is assumed, and says so."""
@@ -539,6 +555,7 @@ class Site(Strict):
     terrain: SiteTerrain
     planting: list[SitePlanting] = []
     sun: SiteSun
+    sky: SiteSky | None = None
     src: Source
 
 

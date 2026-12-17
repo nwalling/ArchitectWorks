@@ -103,16 +103,16 @@ control:
 types:
   materials:
     concrete: {unreal: M_Concrete, color: "#9a968c", texture: {polyhaven: concrete_floor_worn_001}}
-    stone_native: {unreal: M_StoneNative, color: "#8a7560", pattern: rubble, texture: {polyhaven: stone_wall}}
+    stone_native: {unreal: M_StoneNative, color: "#8a7560", pattern: rubble, texture: {polyhaven: stone_wall, relief: 1 1/2"}}
     roofing_built_up: {unreal: M_RoofBuiltUp, color: "#5e5852", texture: {polyhaven: gravel}}
     ground_grass: {unreal: M_GroundGrass, color: "#c9a24a", texture: {polyhaven: withered_grass, macro: true, tint: 0.75, value: 0.65}}  # late-summer golden grass
-    flue_metal: {unreal: M_MetalFlue, color: "#76797b"}
+    flue_metal: {unreal: M_MetalFlue, color: "#a3a7aa", metallic: 1.0, roughness: 0.38}  # galvanised
     redwood: {unreal: M_Redwood, color: "#8b4a32", texture: {polyhaven: rough_wood, tint: 0.45}}
-    glass: {unreal: M_Glass, color: "#9fc3cf", translucent: true, opacity: 0.25}
-    steel: {unreal: M_SteelPainted, color: "#45484b"}
-    door_frame_metal: {unreal: M_DoorFrame, color: "#3d3933"}
-    shingle: {unreal: M_ShingleComposition, color: "#4d4a47", pattern: shingles, texture: {polyhaven: roof_slates_02, tint: 0.4, value: 0.38}}
-    acrylic: {unreal: M_Acrylic, color: "#dcecf1", translucent: true, opacity: 0.22}
+    glass: {unreal: M_Glass, color: "#dae5e0", translucent: true, opacity: 0.25, transmission: 1.0, roughness: 0.0, ior: 1.52}  # low-e glazing: a little grey-green, about 70% through a pane
+    steel: {unreal: M_SteelPainted, color: "#45484b", roughness: 0.42}
+    door_frame_metal: {unreal: M_DoorFrame, color: "#3d3933", metallic: 1.0, roughness: 0.34}  # dark bronze anodised aluminium
+    shingle: {unreal: M_ShingleComposition, color: "#4d4a47", pattern: shingles, texture: {polyhaven: roof_slates_02, tint: 0.4, value: 0.38, relief: 3/8"}}
+    acrylic: {unreal: M_Acrylic, color: "#f1f6f7", translucent: true, opacity: 0.22, transmission: 1.0, roughness: 0.03, ior: 1.49}
 
   profiles:
     conc_col:
@@ -672,6 +672,7 @@ elements:
     floor: ff_bedroom
     type: roof_flat
     top: t_o_flat_roof
+    fascia: fascia_1x8
     outline: [pav_tl.v0, pav_tr.v2, pav_tr.v3, pav_tr.arc0.start, pav_tl.arc0.end, pav_tl.v5]
     circles: [{center: cp_core_n, radius: 2'-6"}]
     src: {sheet: roof, basis: measured, confidence: medium, quote: "4x10 BEAM",
@@ -682,6 +683,7 @@ elements:
     floor: ff_bedroom
     type: roof_flat
     top: t_o_flat_roof
+    fascia: fascia_1x8
     outline: [tower_stair.start, pav_tl.v3, pav_tl.v4, pav_tl.arc0.start, pav_living.v1, pav_living.v2, pav_living.arc0.start, tower_stair.end]
     circles: [{center: cp_stair, radius: 4'-6"}]
     src: {sheet: roof, basis: measured, confidence: low, quote: "FLAT ROOF",
@@ -692,6 +694,7 @@ elements:
     floor: ff_music
     type: roof_flat
     top: t_o_flat_roof
+    fascia: fascia_1x8
     outline: [pav_living.v5, pav_center.v2, pav_center.v3, pav_center.v4, pav_center.v5, pav_br.v2, pav_br.v3, pav_br.arc0.start, music.end, music.start, pav_living.arc0.end, pav_living.v4]
     circles:
       - {center: cp_music, radius: 9'-11"}
@@ -795,7 +798,8 @@ site:
     - {polyhaven: boulder_01, count: 5, near: 25'-0", far: 220'-0", spacing: 30'-0", scale: [0.5, 1.0]}
     - {polyhaven: rock_07, count: 8, near: 15'-0", far: 180'-0", spacing: 15'-0"}
     - {polyhaven: rock_09, count: 8, near: 15'-0", far: 180'-0", spacing: 15'-0"}
-  sun: {date: "2026-09-20", time: "16:30"}
+  sun: {date: "2026-09-20", time: "15:45"}  # when the computed sun stands as high as the sky photo's (38 degrees)
+  sky: {hdri: kloofendal_38d_partly_cloudy_puresky, resolution: 4k}
   src: {basis: assumed, note: "no site plan: the ground falls to the north as the elevations' grade lines do; beyond the graded pad, the terrain, the oaks, firs, shrubs and grass are an invented Northern California oak savanna. Textures and models from polyhaven.com (CC0)"}
 
 floors:

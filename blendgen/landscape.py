@@ -279,34 +279,55 @@ def make_paths_absolute() -> None:
             img.filepath = bpy.path.abspath(img.filepath, library=img.library)
 
 
-def set_sky(site: dict, strength: float = 0.12):
+def set_sky(site: dict, sky: dict | None = None, strength: float = 0.12):
+    """The photographed sky when one is fetched, turned so its sun stands on
+    the computed bearing and lighting the scene by itself (its sun is
+    unclipped); else Blender's physical sky with a sun lamp."""
     scene = bpy.context.scene
     world = bpy.data.worlds.new("SiteSky")
     scene.world = world
     world.use_nodes = True
     nt = world.node_tree
     bg = nt.nodes["Background"]
-    sky = nt.nodes.new("ShaderNodeTexSky")
+    sun = site["sun"]
+    d = Vector(sun["direction"])
+    if sky and sky.get("sun"):
+        env = nt.nodes.new("ShaderNodeTexEnvironment")
+        env.image = bpy.data.images.load(sky["hdr"], check_existing=True)
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        mapping = nt.nodes.new("ShaderNodeMapping")
+        # the Mapping node turns the lookup direction: a world direction at
+        # angle t shows the photo at angle t + rot, so the photo's sun (at
+        # angle h) lands on the computed bearing when rot = h - t
+        h = math.radians(sky["sun"]["angle_deg"])
+        t = math.atan2(d.y, d.x)
+        mapping.inputs["Rotation"].default_value = (0.0, 0.0, h - t)
+        nt.links.new(tc.outputs["Generated"], mapping.inputs["Vector"])
+        nt.links.new(mapping.outputs["Vector"], env.inputs["Vector"])
+        nt.links.new(env.outputs["Color"], bg.inputs["Color"])
+        bg.inputs["Strength"].default_value = 1.0
+        # a fine importance map, so the small, very bright sun is sampled
+        # cleanly instead of as fireflies
+        if hasattr(world.cycles, "sampling_method"):
+            world.cycles.sampling_method = "MANUAL"
+        if hasattr(world.cycles, "sample_map_resolution"):
+            world.cycles.sample_map_resolution = 2048
+        el_sky = sky["sun"]["elevation_deg"]
+        return {"kind": "hdri", "asset": sky.get("asset"), "rotation_deg": round(math.degrees(h - t), 2), "sun_elevation_photo_deg": round(el_sky, 1), "sun_elevation_computed_deg": sun["elevation_deg"]}
+    sky_node = nt.nodes.new("ShaderNodeTexSky")
     for kind in ("MULTIPLE_SCATTERING", "SINGLE_SCATTERING", "HOSEK_WILKIE"):
         try:
-            sky.sky_type = kind
+            sky_node.sky_type = kind
             break
         except TypeError:
             continue
-    sun = site["sun"]
-    d = Vector(sun["direction"])
-    if hasattr(sky, "sun_disc"):
-        sky.sun_disc = False
-    if hasattr(sky, "sun_elevation"):
-        sky.sun_elevation = math.radians(sun["elevation_deg"])
+    if hasattr(sky_node, "sun_disc"):
+        sky_node.sun_disc = False
+    if hasattr(sky_node, "sun_elevation"):
+        sky_node.sun_elevation = math.radians(sun["elevation_deg"])
         # Blender measures the sky's sun rotation from +Y toward -X
-        sky.sun_rotation = math.atan2(-d.x, d.y) % (2 * math.pi)
-    if hasattr(sky, "sun_direction"):
-        try:
-            sky.sun_direction = d
-        except (AttributeError, TypeError):
-            pass
-    nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
+        sky_node.sun_rotation = math.atan2(-d.x, d.y) % (2 * math.pi)
+    nt.links.new(sky_node.outputs["Color"], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = strength
     lamp = bpy.data.objects.new("SiteSun", bpy.data.lights.new("SiteSun", "SUN"))
     lamp.data.energy = 3.4
@@ -314,7 +335,7 @@ def set_sky(site: dict, strength: float = 0.12):
     lamp.data.color = (1.0, 0.95, 0.86)
     lamp.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
     scene.collection.objects.link(lamp)
-    return lamp
+    return {"kind": "physical sky"}
 
 
 def build_site(site: dict, assets: dict | None, materials: dict, log, views=None) -> dict:
@@ -337,7 +358,7 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
     for lc in bpy.context.view_layer.layer_collection.children:
         if lc.name == "SITE_SOURCES":
             lc.exclude = True
-    set_sky(site)
+    sky = set_sky(site, (assets or {}).get("sky"))
     scene = bpy.context.scene
     for vt in ("AgX", "Filmic", "Standard"):
         try:
@@ -345,6 +366,6 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
             break
         except TypeError:
             continue
-    scene.view_settings.exposure = 0.3
+    scene.view_settings.exposure = (site.get("sky") or {}).get("exposure", 0.0) if sky["kind"] == "hdri" else 0.3
     log(f"site: terrain {len(T.xs)}x{len(T.ys)} grid; planting {counts}")
-    return {"terrain_grid": [len(T.xs), len(T.ys)], "planting": counts, "sun": site["sun"]}
+    return {"terrain_grid": [len(T.xs), len(T.ys)], "planting": counts, "sun": site["sun"], "sky": sky}

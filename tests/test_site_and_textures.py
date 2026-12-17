@@ -197,3 +197,37 @@ def test_texture_search_noise_is_counted_not_kept():
     text = "a\nFailed to open dir (x): /y\nb\nFailed to open dir (x): /z"
     assert quiet_texture_search(text).splitlines() == ["a", "b", "(2 'Failed to open dir' lines from the FBX importer's texture search left out)"]
     assert quiet_texture_search("a\nb") == "a\nb"
+
+
+def test_hdri_sun_is_found_where_it_is(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    h, w = 64, 128
+    img = np.full((h, w, 3), 0.5, np.float32)
+    # sun at u = 0.25 (Blender angle +90 degrees: plan +Y), 30 degrees up
+    row, col = int(round((0.5 - 30 / 180) * h)), int(0.25 * w)
+    img[row, col] = 5000.0
+    path = tmp_path / "sky.hdr"
+    assert cv2.imwrite(str(path), img)
+    sun = assets.hdri_sun(path)
+    assert sun["angle_deg"] == pytest.approx(90.0, abs=3.0)
+    assert sun["elevation_deg"] == pytest.approx(30.0, abs=3.0)
+    assert sun["horizon_rgb"] == pytest.approx([0.5, 0.5, 0.5], abs=0.02)
+
+
+def test_materials_carry_their_finish(house):
+    m = house["materials"]
+    assert m["M_Glass"]["transmission"] == 1.0 and m["M_Glass"]["ior"] == pytest.approx(1.52)
+    assert m["M_DoorFrame"]["metallic"] == 1.0
+    assert m["M_StoneNative"]["transmission"] == 0.0
+
+
+def test_flat_roof_fascia_runs_round_the_drawn_edge_only(house):
+    comps = {c["name"]: c for c in house["components"]}
+    fascia = [n for n in comps if n.endswith("_Fascia") and "Roof" in n and "Pav" not in n]
+    assert len(fascia) == 3
+    for n in fascia:
+        c = comps[n]
+        assert c["material_slots"] == ["M_Redwood"]
+        top = max(v[2] for v in c["mesh"]["verts"])
+        roof = comps[n.removesuffix("_Fascia")]
+        assert top == pytest.approx(max(v[2] for v in roof["mesh"]["verts"]) + 0.0254, abs=1e-4)

@@ -79,6 +79,7 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
     for c in el.circles:
         shape = shape.union(Point(*_point(model, c.center, f"{el.id}.circles")).buffer(to_metres(c.radius), quad_segs=16))
     drawn = shape.area
+    shape_drawn = shape
     z_top = _z(spec, el.top)
     thick = to_metres(t.thickness)
     if el.trim:
@@ -100,8 +101,32 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
         "trimmed_m2": round(drawn - area, 3),
         "top_m": round(z_top, 4),
     }
+    if el.fascia is not None:
+        _flat_fascia(spec, el, shape_drawn, parts, z_top, model)
     for k, sk in enumerate(el.skylights):
         _skylight(spec, el, sk, k, z_top, model)
+
+
+FASCIA_LIP = 0.0254  # the board stands 1" above the roofing
+
+
+def _flat_fascia(spec: BuildingSpec, el: FlatRoof, drawn, parts: list, z_top: float, model: Model) -> None:
+    """A board round the roof's drawn edge. Edges made by cutting the roof
+    back under a higher roof lie inside the drawn outline and get none."""
+    ft = spec.types.components[el.fascia]
+    t_f, d_f = (to_metres(v) for v in ft.section)
+    keep_out = drawn.buffer(-0.02)
+    bands = []
+    for p in parts:
+        band = p.buffer(t_f, join_style="mitre").difference(p).difference(keep_out)
+        bands += [b for b in (band.geoms if hasattr(band, "geoms") else [band]) if b.area > 1e-4]
+    if not bands:
+        return
+    mesh = g.merge(extrude(b, z_top + FASCIA_LIP - d_f, z_top + FASCIA_LIP) for b in bands)
+    mat, nanite = _material(spec, el.fascia)
+    src = src_dict(el.src, type=el.fascia)
+    name = model.unique(f"SM_{spec.building.code}_{camel(el.id)}_Fascia", "Roof", mesh, mat, [], nanite, src)
+    model.place(Placement(f"{el.id}.fascia", name, "Roof", translation((0.0, 0.0, 0.0)), el.id, el.src.basis, el.src.confidence, src))
 
 
 def ridge_beam(x0: float, x1: float, z: float, width: float, depth: float, over: float, lift: float, steps: int = 8) -> g.Mesh:
