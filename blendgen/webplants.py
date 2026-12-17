@@ -41,14 +41,14 @@ VERSION = 1
 
 # Bump a kind's number when what this makes for that kind changes: the web
 # build remakes only the models of that kind (trees take a while).
-RECIPE = {"tree": 1, "shrub": 1, "rock": 1, "grass": 2}
+RECIPE = {"tree": 2, "shrub": 4, "rock": 1, "grass": 2}
 
 # triangles per variant, by kind. Grass is drawn as a mesh only in the few
 # metres round the camera, so it can keep the model's finest level.
-BUDGET = {"tree": 60_000, "shrub": 3_000, "rock": 4_000, "grass": 2_400}
+BUDGET = {"tree": 80_000, "shrub": 5_000, "rock": 4_000, "grass": 2_400}
 TEXTURE_PX = {"tree": 1024, "shrub": 1024, "rock": 1024, "grass": 512}
 # impostors: bearings, cell height in pixels, ambient-occlusion reach (m)
-IMPOSTOR = {"tree": (8, 256, 0.6), "grass": (4, 128, 0.08)}
+IMPOSTOR = {"tree": (8, 256, 0.6), "shrub": (4, 128, 0.15), "grass": (4, 128, 0.08)}
 
 
 def log(msg: str) -> None:
@@ -60,6 +60,65 @@ def log(msg: str) -> None:
 
 def tris(ob) -> int:
     return sum(len(p.vertices) - 2 for p in ob.data.polygons) if ob.type == "MESH" else 0
+
+
+def thin(ob, budget: int, seed: int = 0) -> None:
+    """Bring ``ob`` to about ``budget`` triangles. Leaf cards (faces whose
+    material has an alpha mask) are thinned whole: a random share of the
+    cards goes, and the rest grow a little to keep the crown's cover.
+    Decimating them instead collapses cards into long slivers with the leaf
+    texture smeared across them, which look like scaffolding in the tree.
+    Wood, and whatever is still over budget, is decimated."""
+    import bmesh
+
+    leafy = {i for i, s in enumerate(ob.material_slots) if s.material and "alpha" in material_images(s.material)}
+    if leafy:
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bm.faces.ensure_lookup_table()
+        leaf = [f for f in bm.faces if f.material_index in leafy]
+        leaf_tris = sum(len(f.verts) - 2 for f in leaf)
+        wood_tris = sum(len(f.verts) - 2 for f in bm.faces) - leaf_tris
+        room = max(budget - min(wood_tris, budget // 4), budget // 2)
+        if leaf_tris > room:
+            # cards: leaf faces joined by their edges
+            seen, cards = set(), []
+            for f in leaf:
+                if f.index in seen:
+                    continue
+                seen.add(f.index)
+                stack, card = [f], []
+                while stack:
+                    g = stack.pop()
+                    card.append(g)
+                    for e in g.edges:
+                        for h in e.link_faces:
+                            if h.index not in seen and h.material_index in leafy:
+                                seen.add(h.index)
+                                stack.append(h)
+                cards.append(card)
+            share = room / leaf_tris
+            grow = min(1.7, share ** -0.3)
+            rng = np.random.default_rng(seed)
+            gone = []
+            for card in cards:
+                if rng.random() >= share:
+                    gone.extend(card)
+                    continue
+                vs = {v for f in card for v in f.verts}
+                c = sum((v.co for v in vs), Vector()) / len(vs)
+                for v in vs:
+                    v.co = c + (v.co - c) * grow
+            bmesh.ops.delete(bm, geom=gone, context="FACES")
+            bm.to_mesh(ob.data)
+        bm.free()
+    n = tris(ob)
+    if n > budget:
+        mod = ob.modifiers.new("thin", "DECIMATE")
+        mod.ratio = budget / n
+        bpy.context.view_layer.objects.active = ob
+        with bpy.context.temp_override(object=ob, active_object=ob):
+            bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
 def lod_collections(names: list[str], mid: str) -> list[str]:
@@ -426,11 +485,7 @@ def main(argv: list[str]) -> int:
         ob.matrix_world = Matrix.Identity(4)
         n0 = tris(ob)
         if n0 > budget:
-            mod = ob.modifiers.new("thin", "DECIMATE")
-            mod.ratio = budget / n0
-            bpy.context.view_layer.objects.active = ob
-            with bpy.context.temp_override(object=ob, active_object=ob):
-                bpy.ops.object.modifier_apply(modifier=mod.name)
+            thin(ob, budget, seed=i)
         co = np.array([v.co[:] for v in ob.data.vertices])
         variants.append({"object": ob, "source": o.name, "tris_source": n0, "tris": tris(ob), "height": float(co[:, 2].max()), "radius": float(np.hypot(co[:, 0], co[:, 1]).max())})
     for c in colls.values():  # drop the loaded levels before exporting

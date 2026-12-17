@@ -504,17 +504,23 @@ class SiteLocation(Strict):
 
 
 class SiteTerrain(Strict):
-    """Ground beyond the graded pad. Invented unless a survey says otherwise:
-    smooth rolling relief plus a steady fall, and far hills on the horizon."""
+    """Ground beyond the graded pad. Either invented (smooth rolling relief
+    plus a steady fall, and far hills on the horizon) or, with ``source:
+    usgs``, the real ground round ``location``: USGS 3DEP elevation and the
+    NAIP aerial photographs, which also colour the ground and say where
+    trees, scrub and grass grow."""
 
+    source: Literal["invented", "usgs"] = "invented"
     pad: Length = Field(description="graded ground at finished grade, measured out from the building")
     blend: Length = Field(description="distance over which the pad eases into the terrain")
     extent: Length = Field(description="half-width of the detailed terrain")
-    relief: Length = Field(description="height of the rolling ground")
-    wavelength: Length = Field(description="typical distance between rises")
-    fall: Angle = Field(description="plan direction the ground falls toward, counter-clockwise from plan +X")
-    grade: float = Field(description="general slope, rise over run")
-    hills: Length = Field(description="height of the far hills")
+    mow: Length = Field(Fraction(0), description="usgs: within about this of the building the ground is grass, whatever the photographs show (defensible space, kept mown); the edge wanders a few metres")
+    clear: Length = Field(Fraction(0), description="usgs: within this of the building, the aerial photographs (and the cover read from them) are replaced by a matching patch of the site from nearby, for a pin that lands on existing buildings, drives or a pool")
+    relief: Length = Field(Fraction(0), description="invented: height of the rolling ground")
+    wavelength: Length = Field(Fraction(100), description="invented: typical distance between rises")
+    fall: Angle = Field(0.0, description="invented: plan direction the ground falls toward, counter-clockwise from plan +X")
+    grade: float = Field(0.0, description="invented: general slope, rise over run")
+    hills: Length = Field(Fraction(0), description="invented: height of the far hills")
     seed: int = 1
     ground: str = Field(description="material id of the ground")
 
@@ -527,6 +533,7 @@ class SitePlanting(Strict):
     scale: tuple[float, float] = (0.8, 1.2)
     spacing: Length = Field(Fraction(0), description="least distance between two of these")
     controls: dict[str, float] = Field(default_factory=dict, description="values for the model's own material controls, by input name (Poly Haven's grasses have 'Dead Amount', 0 green to 1 straw)")
+    cover: Literal["any", "canopy", "scrub", "grass", "bare"] = Field("any", description="with real terrain: only where the aerial photograph shows this cover")
     note: str | None = None
 
 

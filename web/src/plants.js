@@ -149,7 +149,7 @@ export class Plants {
       const n_ = m.recs.length;
       g.setAttribute('aTurn', new THREE.InstancedBufferAttribute(new Float32Array(n_), 1));
       g.setAttribute('aVariant', new THREE.InstancedBufferAttribute(new Float32Array(n_), 1));
-      const mesh = new THREE.InstancedMesh(g, impostorMaterial(c, n, imp, m.def.kind === 'grass' ? 0.25 : 0), n_);
+      const mesh = new THREE.InstancedMesh(g, impostorMaterial(c, n, imp, m.def.kind === 'tree' ? 0 : 0.25), n_);
       mesh.count = 0;
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
@@ -217,7 +217,7 @@ export class Plants {
     const scl = new THREE.Vector3();
     for (const m of Object.values(this.models)) {
       const kind = m.def.kind;
-      const near = kind === 'tree' ? q.treeNear : kind === 'grass' ? q.grassNear : q.shrubNear;
+      const near = kind === 'tree' ? q.treeNear : kind === 'grass' ? q.grassNear : kind === 'rock' ? 1e9 : q.shrubNear;
       const fill = m.def.variants.map(() => 0);
       let far = 0;
       const want = [];

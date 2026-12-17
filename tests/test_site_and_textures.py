@@ -135,8 +135,15 @@ def landscape():
     return mod
 
 
+def invented(site: dict) -> dict:
+    """The site with invented rolling ground (the example now stands on
+    surveyed ground, which these tests do not fetch)."""
+    t = {**site["terrain"], "source": "invented", "relief_m": 1.5, "wavelength_m": 40.0, "fall": [1.0, 0.0], "grade": 0.04, "hills_m": 60.0}
+    return {**site, "terrain": t}
+
+
 def test_terrain_pad_and_planting_bands(house, landscape):
-    site = house["site"]
+    site = invented(house["site"])
     T = landscape.Terrain(site)
     X, Y = np.meshgrid(np.linspace(T.cx - 25, T.cx + 25, 120), np.linspace(T.cy - 25, T.cy + 25, 120))
     X, Y = X.ravel(), Y.ravel()
@@ -167,7 +174,7 @@ def test_terrain_pad_and_planting_bands(house, landscape):
 def test_camera_foregrounds_stay_clear(house, landscape):
     """Trees, shrubs and rocks keep out of the wedge between an eye-level
     camera and the building; grass (no spacing) does not."""
-    site = house["site"]
+    site = invented(house["site"])
     T = landscape.Terrain(site)
     cam, tgt = (T.cx + 40.0, T.cy), (T.cx, T.cy)
     views = [(cam, tgt, 12.0)]
@@ -231,3 +238,145 @@ def test_flat_roof_fascia_runs_round_the_drawn_edge_only(house):
         top = max(v[2] for v in c["mesh"]["verts"])
         roof = comps[n.removesuffix("_Fascia")]
         assert top == pytest.approx(max(v[2] for v in roof["mesh"]["verts"]) + 0.0254, abs=1e-4)
+
+
+# ---- real ground -------------------------------------------------------------
+
+
+def test_plan_points_land_on_the_map():
+    """The plan's anchor is the site's latitude and longitude; a point 100 m
+    along the drawings' north is 100 m north on the map, and east is a
+    quarter turn clockwise from it."""
+    from architectworks import realsite
+
+    lat, lon = 36.2364, -121.8047
+    m_lat, m_lon = realsite.metres_per_degree(lat)
+    assert m_lat == pytest.approx(110_963, rel=1e-3) and m_lon == pytest.approx(89_894, rel=1e-3)
+    meta = {"lat": lat, "lon": lon, "layers": {"x": {"extent": [lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01], "size": [1000, 1000], "kind": "dem"}}}
+    g = realsite.Ground(meta, ".", (5.0, -7.0), 225.0)
+    c, r = g.to_pixel("x", 5.0, -7.0)
+    assert (float(c), float(r)) == pytest.approx((499.5, 499.5))
+    n = (math.cos(math.radians(225)), math.sin(math.radians(225)))
+    c, r = g.to_pixel("x", 5.0 + 100 * n[0], -7.0 + 100 * n[1])
+    assert float(c) == pytest.approx(499.5) and float(r) == pytest.approx(499.5 - 100 / m_lat / 0.02 * 1000)
+    e = (n[1], -n[0])  # a quarter turn clockwise
+    c, r = g.to_pixel("x", 5.0 + 100 * e[0], -7.0 + 100 * e[1])
+    assert float(c) == pytest.approx(499.5 + 100 / m_lon / 0.02 * 1000) and float(r) == pytest.approx(499.5)
+
+
+def test_land_cover_from_the_photographs():
+    from architectworks import realsite
+
+    # false colour (NIR, red, green), true colour, elevation
+    cases = {
+        "canopy": ((0.6, 0.2, 0.2), (0.15, 0.22, 0.12), 80.0),
+        "scrub": ((0.45, 0.3, 0.3), (0.4, 0.42, 0.33), 80.0),
+        "grass": ((0.45, 0.4, 0.4), (0.5, 0.45, 0.35), 80.0),
+        "bare": ((0.62, 0.62, 0.6), (0.7, 0.68, 0.62), 80.0),
+        "water": ((0.1, 0.2, 0.3), (0.05, 0.2, 0.3), 0.2),
+    }
+    ir = np.array([v[0] for v in cases.values()])
+    rgb = np.array([v[1] for v in cases.values()])
+    z = np.array([v[2] for v in cases.values()])
+    got = [realsite.COVER[k] for k in realsite.classify(ir, rgb, z)]
+    assert got == list(cases)
+
+
+def test_clearing_replaces_what_stands_at_the_pin(tmp_path):
+    """A pale square (a roof, a drive) at the pin, in scrub with a band of
+    trees across the north: the clearing borrows ground from elsewhere, so
+    nothing bare is left round the house, and past the clearing the
+    photographs are untouched."""
+    import cv2
+
+    from architectworks import realsite
+
+    lat, lon, n = 36.0, -121.0, 400  # 2 m pixels, 800 m across
+    m_lat, m_lon = realsite.metres_per_degree(lat)
+    ext = [lon - 400 / m_lon, lat - 400 / m_lat, lon + 400 / m_lon, lat + 400 / m_lat]
+    rng = np.random.default_rng(1)
+    rgb = np.full((n, n, 3), (0.42, 0.42, 0.33)) + rng.normal(0, 0.01, (n, n, 3))
+    ir = np.full((n, n, 3), (0.45, 0.30, 0.30))
+    rows = slice(n // 2 - 120, n // 2 - 60)  # trees, 120-240 m north
+    rgb[rows], ir[rows] = (0.12, 0.2, 0.1), (0.6, 0.15, 0.2)
+    sq = slice(n // 2 - 8, n // 2 + 8)
+    rgb[sq, sq], ir[sq, sq] = (0.8, 0.8, 0.78), (0.6, 0.6, 0.6)  # the old house
+    cv2.imwrite(str(tmp_path / "photo.png"), (rgb[..., ::-1] * 255).astype(np.uint8))
+    cv2.imwrite(str(tmp_path / "ir.png"), (ir[..., ::-1] * 255).astype(np.uint8))
+    cv2.imwrite(str(tmp_path / "dem.tif"), np.full((n, n), 150.0, np.float32))
+    L = lambda f, kind: {"file": f, "extent": ext, "size": [n, n], "kind": kind}  # noqa: E731
+    meta = {"lat": lat, "lon": lon, "layers": {"dem_near": L("dem.tif", "dem"), "dem_far": L("dem.tif", "dem"), "photo_near": L("photo.png", "NaturalColor"), "infrared_near": L("ir.png", "FalseColorComposite")}}
+    g = realsite.Ground(meta, tmp_path, (0.0, 0.0), 0.0)  # plan +X is north here
+
+    def dist(X, Y):
+        return np.hypot(X, Y) - 5.0  # a round house, 5 m across
+
+    X, Y = np.meshgrid(np.linspace(-30, 30, 61), np.linspace(-30, 30, 61))
+    assert np.any(g.cover(X, Y) == realsite.COVER.index("bare"))
+    off, score = g.find_patch(dist, 40.0, (-5, -5, 5, 5), reach=300.0)
+    g.clear_round(dist, 25.0, 40.0, off)
+    c = g.cover(X, Y)
+    assert not np.any(c == realsite.COVER.index("bare")) and not np.any(c == realsite.COVER.index("canopy"))
+    far = np.array([60.0, -80.0]), np.array([10.0, 90.0])
+    g2 = realsite.Ground(meta, tmp_path, (0.0, 0.0), 0.0)
+    assert np.allclose(g.sample("photo_near", *far), g2.sample("photo_near", *far))
+
+
+def test_photographs_regraded_to_the_season():
+    """Each cover takes its September colour at the photograph's own light
+    and dark (relative to that cover's usual); water keeps the photograph's;
+    a forced cover (mown grass over scrub) takes grass's colour."""
+    from architectworks import realsite
+
+    n = 64
+    ir = np.zeros((n, n, 3))
+    rgb = np.zeros((n, n, 3))
+    z = np.full((n, n), 80.0)
+    ir[:, : n // 2], rgb[:, : n // 2] = (0.45, 0.4, 0.4), (0.3, 0.45, 0.3)  # green grass in the photograph
+    ir[:, n // 2 :], rgb[:, n // 2 :] = (0.45, 0.3, 0.3), (0.25, 0.3, 0.2)  # scrub
+    rgb[:, : n // 2] *= np.linspace(0.8, 1.2, n)[:, None, None]  # light and dark down the image
+    z[:4] = 0.2  # a strip of sea
+    out = realsite.season(rgb, ir, z)
+    assert np.allclose(out[:4], rgb[:4])  # water as photographed
+    straw = np.array(realsite.SEASON["grass"])
+    mid = out[n // 2 - 8 : n // 2 + 8, 4:12].mean((0, 1))
+    assert np.abs(mid / mid.sum() - (0.8 * straw / straw.sum() + 0.2 * rgb[n // 2, 8] / rgb[n // 2, 8].sum())).max() < 0.02
+    assert out[n - 6, 8].sum() > out[6, 8].sum()  # the photograph's light and dark survive
+    cover = realsite.classify(ir, rgb, z)
+    cover[:, n // 2 :] = realsite.COVER.index("grass")  # mown
+    mown = realsite.season(rgb, ir, z, cover=cover)
+    s = mown[20:40, n - 12 : n - 4].mean((0, 1))
+    assert np.abs(s / s.sum() - mid / mid.sum()).max() < 0.03  # straw-coloured
+
+
+def test_mown_ground_round_the_house(tmp_path):
+    from architectworks import realsite
+
+    lat, lon, n = 36.0, -121.0, 100
+    m_lat, m_lon = realsite.metres_per_degree(lat)
+    ext = [lon - 100 / m_lon, lat - 100 / m_lat, lon + 100 / m_lon, lat + 100 / m_lat]
+    import cv2
+
+    cv2.imwrite(str(tmp_path / "p.png"), np.full((n, n, 3), (60, 80, 80), np.uint8))  # BGR: green-grey scrub
+    cv2.imwrite(str(tmp_path / "i.png"), np.full((n, n, 3), (70, 70, 140), np.uint8))  # NIR high
+    cv2.imwrite(str(tmp_path / "d.tif"), np.full((n, n), 100.0, np.float32))
+    L = lambda f, kind: {"file": f, "extent": ext, "size": [n, n], "kind": kind}  # noqa: E731
+    meta = {"lat": lat, "lon": lon, "layers": {"dem_near": L("d.tif", "dem"), "dem_far": L("d.tif", "dem"), "photo_near": L("p.png", "NaturalColor"), "infrared_near": L("i.png", "FalseColorComposite")}}
+    g = realsite.Ground(meta, tmp_path, (0.0, 0.0), 0.0)
+    X, Y = np.meshgrid(np.linspace(-60, 60, 121), np.linspace(-60, 60, 121))
+    assert not np.any(g.cover(X, Y) == realsite.COVER.index("grass"))
+    g.mow(lambda X, Y: np.hypot(X, Y) - 5.0, 20.0)
+    c = g.cover(X, Y)
+    r = np.hypot(X, Y) - 5.0
+    grass = c == realsite.COVER.index("grass")
+    assert grass[r < 15].all() and not grass[r > 25].any()
+    edge = grass[(r > 17) & (r < 23)]
+    assert 0.1 < edge.mean() < 0.9  # the edge wanders
+
+
+def test_crowns_keep_out_of_the_view_too(landscape):
+    views = [((0.0, 0.0), (30.0, 0.0), 8.0)]
+    # a tree 2 m beside the camera's line, 3 m in front: its trunk is out
+    # of the wedge, its crown is not
+    assert not landscape.in_view(np.array([3.0]), np.array([3.5]), views)[0]
+    assert landscape.in_view(np.array([3.0]), np.array([3.5]), views, margin=3.0)[0]

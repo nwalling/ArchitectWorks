@@ -76,11 +76,13 @@ def test_sky_turned_by_the_rotation(tmp_path):
     assert abs((b - 30.0 - 90.0 + 180) % 360 - 180) < 1.0 or abs((b - 30.0 + 90.0 + 180) % 360 - 180) < 1.0
 
 
-def test_caption_for_the_invented_site(spec):
+def test_caption_for_the_site(spec):
     site = resolve(spec)["site"]  # as the web build reads it
     line, truth = web.caption(site, {"asset": "sky"}, {"oak": {"impostor": {"bearings": 8}}})
-    assert "20 September, 3:45 pm" in line
-    assert "site invented" in line
+    assert line == "Big Sur, California · 20 September, 3:45 pm"
+    assert any("USGS elevation" in t for t in truth)
+    made_up = {**site, "source": {**site["source"], "basis": "assumed"}}
+    assert web.caption(made_up, None, {})[0].endswith("site invented")
     assert any("photograph" in t for t in truth)
     assert any("impostors" in t for t in truth)
     assert web.caption(None, None, {}) == ("", truth[:1])
@@ -91,7 +93,7 @@ def test_standpoints_outside_then_in_each_room(spec):
     cams = {"site-southwest": {"location": [30, 0, 1.7], "target": [0, 0, 2]}, "site-aerial": {"location": [30, -30, 16], "target": [0, 0, 1]}}
     views = web.viewpoints(spec, resolved, cams)
     assert [v["id"] for v in views[:2]] == ["site-southwest", "site-aerial"]
-    assert views[0]["label"] == "South-west lawn" and not views[0]["fly"]
+    assert views[0]["label"] == "South-west" and not views[0]["fly"]
     assert views[1]["fly"]
     rooms = [v for v in views if v.get("inside")]
     assert rooms, "no rooms to stand in"

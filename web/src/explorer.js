@@ -2,7 +2,7 @@
 // walk or orbit. See world.js (house, ground, sky), plants.js and walk.js.
 
 import * as THREE from 'three';
-import { Fetcher, fromBlender, loadSky, makeSun, makeMaterials, addMacroVariation, loadHouse, Terrain, roofMap, addIndoor } from './world.js';
+import { Fetcher, fromBlender, loadSky, makeSun, makeMaterials, addMacroVariation, addGroundPhoto, makeSea, loadHouse, Terrain, roofMap, addIndoor } from './world.js';
 import { Plants } from './plants.js';
 import { Mover } from './walk.js';
 
@@ -12,8 +12,8 @@ const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').match
 // treeNear, grassNear, shrubNear: how far off (m) a plant is still a mesh;
 // past that a tree or a tuft of grass is a card, and a shrub is not drawn
 const QUALITY = {
-  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 40, grassNear: 7, shrubNear: 400 },
-  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 24, grassNear: 4.5, shrubNear: 160 },
+  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 32, grassNear: 7, shrubNear: 30 },
+  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 18, grassNear: 4.5, shrubNear: 16 },
 };
 
 // Blender's AgX with its "Medium High Contrast" look: three.js has AgX but
@@ -79,8 +79,13 @@ async function main() {
   q.anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.08, 9000);
-  const haze = S.haze || { rgb: [0.6, 0.65, 0.7], density: 4.5e-4 };
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.08, 20000);
+  const haze = S.haze || { rgb: [0.6, 0.65, 0.7], density: 1.5e-4, law: 'exp' };
+  if (haze.law === 'exp') {
+    // the Blender renders' law (landscape.add_haze): of a surface's light,
+    // exp(-k d) reaches an eye d metres away; three's FogExp2 squares k d
+    THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('fogDensity * fogDensity * vFogDepth * vFogDepth', 'fogDensity * vFogDepth');
+  }
   scene.fog = new THREE.FogExp2(new THREE.Color(haze.rgb[0], haze.rgb[1], haze.rgb[2]), haze.density);
 
   // ---- load ------------------------------------------------------------------
@@ -106,9 +111,12 @@ async function main() {
   if (terrain) {
     const gm = mats.M_GroundGrass ? mats.M_GroundGrass : new THREE.MeshStandardMaterial({ color: 0x9c8a55, roughness: 1 });
     if (gm.userData.macro) addMacroVariation(gm);
+    if (S.ground) await addGroundPhoto(gm, S.ground, f, q);
     ground = terrain.mesh(gm);
     scene.add(ground);
   }
+  const sea = S.ground && S.ground.sea_z != null ? makeSea(S.ground.sea_z) : null;
+  if (sea) scene.add(sea);
 
   const plants = new Plants(scene, S, q);
   if (scatterBuf) {
@@ -346,6 +354,7 @@ async function main() {
       sc.updateProjectionMatrix();
     }
     if (sky) sky.dome.position.copy(camera.position);
+    if (sea) sea.material.userData.time.value += dt;
     if (ringT > 0) {
       ringT = Math.max(0, ringT - dt * 0.8);
       ring.material.opacity = ringT * 0.85;

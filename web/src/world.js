@@ -236,6 +236,89 @@ export function addMacroVariation(mat) {
   });
 }
 
+// Real ground: the aerial photograph gives the colour (a near one over the
+// surveyed square, a coarser one beyond), and the close-up texture only its
+// light and dark, as in Blender (landscape.ground_from_photo).
+export async function addGroundPhoto(mat, ground, f, quality) {
+  const load = async (g) => {
+    const t = await f.texture(g.file, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  };
+  const [near, far] = await Promise.all([load(ground.near), load(ground.far)]);
+  const box = (g) => new THREE.Vector4(g.box[0], g.box[1], 1 / (g.box[2] - g.box[0]), 1 / (g.box[3] - g.box[1]));
+  const uniforms = {
+    awNear: { value: near }, awFar: { value: far },
+    awNearBox: { value: box(ground.near) }, awFarBox: { value: box(ground.far) },
+    awDetailLum: { value: ground.detail_lum || 0.2 },
+  };
+  patch(mat, 'aw-photo', (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vAwPlan;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        { vec3 awW = (modelMatrix * vec4(transformed, 1.0)).xyz; vAwPlan = vec2(awW.x, -awW.z); }`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vAwPlan;
+        uniform sampler2D awNear, awFar;
+        uniform vec4 awNearBox, awFarBox;
+        uniform float awDetailLum;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec2 un = (vAwPlan - awNearBox.xy) * awNearBox.zw;
+          vec2 uf = (vAwPlan - awFarBox.xy) * awFarBox.zw;
+          vec3 photo = texture2D(awFar, uf).rgb;
+          vec2 edge = min(un, 1.0 - un);
+          float inNear = smoothstep(0.0, 0.01, min(edge.x, edge.y));
+          if (inNear > 0.0) photo = mix(photo, texture2D(awNear, un).rgb, inNear);
+          float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          diffuseColor.rgb = photo * (0.25 + 0.75 * lum / awDetailLum);
+        }`);
+  });
+}
+
+// The sea: a plane at sea level out past the horizon's haze, dark water with
+// a moving chop of a few crossing swells that catch the sky.
+export function makeSea(seaZ) {
+  const R = 40000;
+  const g = new THREE.PlaneGeometry(2 * R, 2 * R, 1, 1).rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.006, 0.03, 0.045), roughness: 0.06, metalness: 0, ior: 1.333, specularIntensity: 1 });
+  const time = { value: 0 };
+  mat.userData.time = time;
+  patch(mat, 'aw-sea', (shader) => {
+    shader.uniforms.awTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAwSea;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvAwSea = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vAwSea;
+        uniform float awTime;
+        vec2 awWave(vec2 p, vec2 dir, float k, float a, float speed) {
+          float ph = dot(p, dir) * k + awTime * speed;
+          return dir * (a * k * cos(ph));  // slope of a * sin(ph)
+        }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec2 p = vAwSea.xz;
+          float fade = exp(-length(vAwSea - cameraPosition) / 900.0);  // far off, the chop averages out
+          vec2 s = awWave(p, normalize(vec2(0.8, 0.6)), 0.09, 0.35, 0.9)
+                 + awWave(p, normalize(vec2(-0.3, 0.95)), 0.23, 0.12, 1.5)
+                 + awWave(p, normalize(vec2(0.95, -0.2)), 0.61, 0.04, 2.3)
+                 + awWave(p, normalize(vec2(-0.7, -0.7)), 1.7, 0.012, 3.1);
+          vec3 nW = normalize(vec3(-s.x * fade, 1.0, -s.y * fade));
+          normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+        }`);
+  });
+  const sea = new THREE.Mesh(g, mat);
+  sea.position.y = seaZ;
+  sea.receiveShadow = true;
+  sea.name = 'sea';
+  sea.frustumCulled = false;
+  return sea;
+}
+
 // ---- indoors ----------------------------------------------------------------------
 
 // Where the house roofs the ground over, seen from above: how much each spot

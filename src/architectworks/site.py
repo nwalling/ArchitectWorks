@@ -58,9 +58,12 @@ def resolve_site(spec: BuildingSpec, footprints: list) -> dict[str, Any] | None:
         "grade_m": to_metres(spec.levels[site.grade].elev - datum),
         "sun": {"date": site.sun.date, "time": site.sun.time, "azimuth_deg": round(az, 2), "elevation_deg": round(el, 2), "direction": [sx * math.cos(math.radians(el)), sy * math.cos(math.radians(el)), math.sin(math.radians(el))]},
         "terrain": {
+            "source": t.source,
             "pad_m": to_metres(t.pad),
             "blend_m": to_metres(t.blend),
             "extent_m": to_metres(t.extent),
+            "clear_m": to_metres(t.clear),
+            "mow_m": to_metres(t.mow),
             "relief_m": to_metres(t.relief),
             "wavelength_m": to_metres(t.wavelength),
             "fall": [math.cos(math.radians(t.fall)), math.sin(math.radians(t.fall))],
@@ -70,7 +73,7 @@ def resolve_site(spec: BuildingSpec, footprints: list) -> dict[str, Any] | None:
             "ground": spec.types.materials[t.ground].unreal,
         },
         "planting": [
-            {"polyhaven": p.polyhaven, "count": p.count, "near_m": to_metres(p.near), "far_m": to_metres(p.far), "scale": list(p.scale), "spacing_m": to_metres(p.spacing), "controls": dict(p.controls)}
+            {"polyhaven": p.polyhaven, "count": p.count, "near_m": to_metres(p.near), "far_m": to_metres(p.far), "scale": list(p.scale), "spacing_m": to_metres(p.spacing), "controls": dict(p.controls), "cover": p.cover}
             for p in site.planting
         ],
         "outline": rings,

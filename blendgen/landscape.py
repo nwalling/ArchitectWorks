@@ -6,18 +6,23 @@ The ground is a height field on a rectilinear grid: fine near the
 building, coarse out to the far hills. Inside the building's outline it
 drops away under the floors; on the pad round it it sits at finished grade;
 beyond, it eases into invented rolling ground that falls the way the
-drawings' grade lines do, rising to hills on the horizon.
+drawings' grade lines do, rising to hills on the horizon -- or, with
+real terrain (``source: usgs``), into the surveyed ground round the
+site, coloured by its aerial photograph, with the sea at sea level and the
+plants where the photograph shows them.
 """
 
 from __future__ import annotations
 
 import math
+import os
 
 import bpy
 import numpy as np
 from mathutils import Vector
 
 SITE = "SITE"
+LAST_TERRAIN = None  # the terrain last built, for the cameras
 
 
 def _smoothstep(a: float, b: float, x):
@@ -96,8 +101,263 @@ class Terrain:
         return self.cx + axis, self.cy + axis
 
 
-def build_terrain(site: dict, coll, material) -> Terrain:
-    T = Terrain(site)
+class RealTerrain(Terrain):
+    """The surveyed ground (realsite.Ground) with the house's pad graded
+    into it: at finished grade round the building, easing into the survey
+    over ``blend``. The pad stands at the survey's median height under the
+    building, so cut and fill about balance. Heights stay relative to the
+    drawings' datum: sea level is at ``sea_z``."""
+
+    SEA_SHELF = 5.0  # m the sea floor drops below the water line
+    CLEAR_EASE = 15.0  # m over which the clearing eases back into the photographs
+
+    def __init__(self, site: dict, ground_meta: dict) -> None:
+        from architectworks import realsite
+
+        super().__init__(site)
+        self.G = realsite.Ground(ground_meta, ground_meta["dir"], (self.cx, self.cy), site["true_north_deg"])
+        ring = np.concatenate([np.asarray(r, float) for r in site["outline"]])
+        xs = np.linspace(ring[:, 0].min(), ring[:, 0].max(), 12)
+        ys = np.linspace(ring[:, 1].min(), ring[:, 1].max(), 12)
+        X, Y = np.meshgrid(xs, ys)
+        inside = _seg_distance(X, Y, site["outline"]) < 0
+        self.pad_elev = float(np.median(self.G.elevation(X[inside], Y[inside])))
+        self.sea_z = site["grade_m"] - self.pad_elev + 0.4
+        self.clear_offset = None
+        clear = site["terrain"].get("clear_m", 0.0)
+        if clear > 0:
+
+            def dist(X, Y):
+                return _seg_distance(X, Y, site["outline"])
+
+            box = (ring[:, 0].min(), ring[:, 1].min(), ring[:, 0].max(), ring[:, 1].max())
+            self.clear_offset, _ = self.G.find_patch(dist, clear + self.CLEAR_EASE, box, reach=0.6 * self.t["extent_m"])
+            self.G.clear_round(dist, clear, clear + self.CLEAR_EASE, self.clear_offset)
+        mow = site["terrain"].get("mow_m", 0.0)
+        if mow > 0:
+            self.G.mow(lambda X, Y: _seg_distance(X, Y, site["outline"]), mow)
+
+    def survey(self, X, Y):
+        """Survey heights, relative to the datum, with the sea floor pushed
+        under the water line so the sea plane covers it."""
+        e = self.G.elevation(X, Y)
+        e = e - self.SEA_SHELF * (1.0 - _smoothstep(0.6, 2.0, e))
+        return e - self.pad_elev + self.site["grade_m"]
+
+    def height(self, X, Y, d=None):
+        t, s = self.t, self.site
+        if d is None:
+            d = _seg_distance(X, Y, s["outline"])
+        w = _smoothstep(t["pad_m"], t["pad_m"] + t["blend_m"], d)
+        z = s["grade_m"] + w * (self.survey(X, Y) - s["grade_m"])
+        return np.where(d < -self.UNDER, s["grade_m"] - 0.75, z)
+
+    def grid(self):
+        """FINE round the building, 1 m out to 120 m, 4 m to the edge of the
+        detailed survey, then widening to ten times that."""
+        E = self.t["extent_m"]
+        F = self.R0 + 6.0
+        fine = np.arange(-F, F + 1e-6, self.FINE)
+        mid = np.arange(np.ceil(F), 120.0 + 1e-6, 1.0)
+        outer = np.arange(124.0, E + 1e-6, 4.0)
+        far = np.geomspace(E + 12.0, 10 * E, 30)
+        axis = np.concatenate([-far[::-1], -outer[::-1], -mid[::-1], fine, mid, outer, far])
+        return self.cx + axis, self.cy + axis
+
+    def cover(self, X, Y):
+        return self.G.cover(X, Y)
+
+
+def ground_textures(T: RealTerrain, folder: str) -> dict:
+    """The aerial photographs laid on the plan: a near one (0.5 m a pixel,
+    over the detailed survey) and a far one (6 m, ten times as wide), as
+    image files in ``folder``; made once per placement."""
+    from architectworks import realsite
+
+    from pathlib import Path
+
+    E = T.t["extent_m"]
+    near_box = (T.cx - E, T.cy - E, T.cx + E, T.cy + E)
+    far_box = (T.cx - 10 * E, T.cy - 10 * E, T.cx + 10 * E, T.cy + 10 * E)
+    near, far = os.path.join(folder, "ground_near.png"), os.path.join(folder, "ground_far.png")
+    if not (os.path.exists(near) and os.path.exists(far)):
+        # regraded to the season (realsite.season); the far photograph, which
+        # has no infrared to read cover from, by the colour matrix that best
+        # takes the near photograph to its regrade
+        graded, taken = T.G.seasonal(near_box, 0.5)
+        realsite.write_texture(Path(near), graded)
+        M = realsite.colour_fit(taken[::4, ::4], graded[::4, ::4])
+        realsite.write_texture(Path(far), realsite.apply_colour(M, T.G.raster("photo_far", far_box, 6.0)))
+    return {"near": {"file": near, "box": [float(v) for v in near_box]}, "far": {"file": far, "box": [float(v) for v in far_box]}}
+
+
+def ground_from_photo(mat, tex: dict, detail_lum: float) -> None:
+    """The ground material's colour becomes the aerial photograph's, with
+    the close-up photo texture's light and dark laid over it: from a
+    distance the ground has the site's own colours (dry grass, scrub,
+    paths), up close the texture's grain."""
+    nt = mat.node_tree
+    nodes, links = nt.nodes, nt.links
+    bsdf = nodes.get("Principled BSDF")
+    link = next((l for l in links if l.to_node == bsdf and l.to_socket.name == "Base Color"), None)
+    detail = link.from_socket if link else None
+
+    def photo(key, ext):
+        uv = nodes.new("ShaderNodeUVMap")
+        uv.uv_map = f"Site_{key}"
+        im = nodes.new("ShaderNodeTexImage")
+        im.image = bpy.data.images.load(tex[key]["file"], check_existing=True)
+        im.extension = ext
+        im.interpolation = "Cubic"
+        links.new(uv.outputs["UV"], im.inputs["Vector"])
+        return im
+
+    near, far = photo("near", "CLIP"), photo("far", "EXTEND")
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    links.new(near.outputs["Alpha"], mix.inputs["Factor"])
+    links.new(far.outputs["Color"], mix.inputs["A"])
+    links.new(near.outputs["Color"], mix.inputs["B"])
+    colour = mix.outputs["Result"]
+    if detail is not None:
+        bw = nodes.new("ShaderNodeRGBToBW")
+        links.new(detail, bw.inputs["Color"])
+        ratio = nodes.new("ShaderNodeMapRange")  # 1 at the texture's mean
+        ratio.inputs["From Min"].default_value, ratio.inputs["From Max"].default_value = 0.0, detail_lum
+        ratio.inputs["To Min"].default_value, ratio.inputs["To Max"].default_value = 0.25, 1.0
+        ratio.clamp = False
+        links.new(bw.outputs["Val"], ratio.inputs["Value"])
+        mul = nodes.new("ShaderNodeMix")
+        mul.data_type = "RGBA"
+        mul.blend_type = "MULTIPLY"
+        mul.inputs["Factor"].default_value = 1.0
+        links.new(colour, mul.inputs["A"])
+        links.new(ratio.outputs["Result"], mul.inputs["B"])
+        colour = mul.outputs["Result"]
+    links.new(colour, bsdf.inputs["Base Color"])
+
+
+HAZE = 1.5e-4  # extinction per metre: about 26 km visibility, a clear day on the coast
+
+
+def horizon_radiance(hdr: str) -> tuple[float, float, float]:
+    """The sky photograph's light along the horizon (its lowest 3 degrees,
+    all round, less the sun's glare): the colour distant ground fades to."""
+    import cv2
+
+    img = cv2.imread(hdr, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return (0.35, 0.38, 0.42)
+    h = img.shape[0]
+    band = img[int(h * (0.5 - 3 / 180)) : int(h * 0.5), :, ::-1].reshape(-1, 3).astype(np.float64)
+    lum = band @ np.array([0.2126, 0.7152, 0.0722])
+    return tuple(float(v) for v in band[lum < np.percentile(lum, 95)].mean(0))
+
+
+def add_haze(mat, colour, beta: float = HAZE) -> None:
+    """Aerial perspective on a surface: of its own light, exp(-beta d)
+    reaches the camera d metres away, and the rest is made up by the air's,
+    lit like the horizon. Distant ridges go pale and blue-grey as they do
+    from any hill on the coast."""
+    nt = mat.node_tree
+    nodes, links = nt.nodes, nt.links
+    out = next((n for n in nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None) or nodes.get("Material Output")
+    surf = next((l for l in links if l.to_node == out and l.to_socket.name == "Surface"), None)
+    if out is None or surf is None:
+        return
+    cam = nodes.new("ShaderNodeCameraData")
+    k = nodes.new("ShaderNodeMath")
+    k.operation = "MULTIPLY"
+    k.inputs[1].default_value = -beta
+    links.new(cam.outputs["View Distance"], k.inputs[0])
+    e = nodes.new("ShaderNodeMath")
+    e.operation = "EXPONENT"
+    links.new(k.outputs["Value"], e.inputs[0])
+    f = nodes.new("ShaderNodeMath")
+    f.operation = "SUBTRACT"
+    f.inputs[0].default_value = 1.0
+    links.new(e.outputs["Value"], f.inputs[1])
+    air = nodes.new("ShaderNodeEmission")
+    air.inputs["Color"].default_value = (*colour, 1.0)
+    air.inputs["Strength"].default_value = 1.0
+    mix = nodes.new("ShaderNodeMixShader")
+    src = surf.from_socket
+    links.remove(surf)
+    links.new(f.outputs["Value"], mix.inputs["Fac"])
+    links.new(src, mix.inputs[1])
+    links.new(air.outputs["Emission"], mix.inputs[2])
+    links.new(mix.outputs["Shader"], out.inputs["Surface"])
+
+
+def matte(mat, rough: float = 0.9, specular: float = 0.25) -> None:
+    """Hillside, not floor: vegetation seen from afar has no sheen, so the
+    ground reflects little of the sky and is never smoother than ``rough``."""
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = nodes.get("Principled BSDF")
+    if bsdf is None:
+        return
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = specular
+    r = next((l for l in links if l.to_node == bsdf and l.to_socket.name == "Roughness"), None)
+    if r is None:
+        bsdf.inputs["Roughness"].default_value = max(rough, bsdf.inputs["Roughness"].default_value)
+        return
+    mx = nodes.new("ShaderNodeMath")
+    mx.operation = "MAXIMUM"
+    mx.inputs[1].default_value = rough
+    src = r.from_socket
+    links.remove(r)
+    links.new(src, mx.inputs[0])
+    links.new(mx.outputs["Value"], bsdf.inputs["Roughness"])
+
+
+def mean_luminance(path: str) -> float:
+    import cv2
+
+    img = cv2.imread(path, cv2.IMREAD_COLOR)
+    if img is None:
+        return 0.2
+    small = cv2.resize(img, (64, 64), interpolation=cv2.INTER_AREA)[..., ::-1].astype(np.float32) / 255.0
+    lin = np.where(small <= 0.04045, small / 12.92, ((small + 0.055) / 1.055) ** 2.4)
+    return float((lin @ np.array([0.2126, 0.7152, 0.0722])).mean())
+
+
+def build_sea(T: RealTerrain, coll) -> None:
+    """The Pacific: a plane at sea level out to the horizon, dark water
+    with a fine chop that catches the sky."""
+    R = 40_000.0
+    me = bpy.data.meshes.new("SiteSea")
+    z = T.sea_z
+    me.from_pydata([(T.cx - R, T.cy - R, z), (T.cx + R, T.cy - R, z), (T.cx + R, T.cy + R, z), (T.cx - R, T.cy + R, z)], [], [(0, 1, 2, 3)])
+    mat = bpy.data.materials.new("M_Sea")
+    nt = mat.node_tree
+    nodes, links = nt.nodes, nt.links
+    bsdf = nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (0.006, 0.03, 0.045, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.04
+    bsdf.inputs["IOR"].default_value = 1.333
+    tc = nodes.new("ShaderNodeTexCoord")
+    bump_in = None
+    for scale, strength in ((0.35, 0.35), (2.2, 0.2)):
+        n = nodes.new("ShaderNodeTexNoise")
+        n.inputs["Scale"].default_value = scale
+        n.inputs["Detail"].default_value = 6.0
+        links.new(tc.outputs["Object"], n.inputs["Vector"])
+        b = nodes.new("ShaderNodeBump")
+        b.inputs["Strength"].default_value = strength
+        b.inputs["Distance"].default_value = 0.05
+        links.new(n.outputs["Fac"], b.inputs["Height"])
+        if bump_in is not None:
+            links.new(bump_in, b.inputs["Normal"])
+        bump_in = b.outputs["Normal"]
+    links.new(bump_in, bsdf.inputs["Normal"])
+    me.materials.append(mat)
+    ob = bpy.data.objects.new("SiteSea", me)
+    coll.objects.link(ob)
+
+
+def build_terrain(site: dict, coll, material, ground: dict | None = None) -> Terrain:
+    T = RealTerrain(site, ground) if ground else Terrain(site)
     xs, ys = T.grid()
     X, Y = np.meshgrid(xs, ys)
     Z = T.height(X, Y)
@@ -112,6 +372,14 @@ def build_terrain(site: dict, coll, material) -> Terrain:
     me.loops.foreach_get("vertex_index", vidx)
     uvs = verts[vidx][:, :2]  # metres: the shader scales to the texture's tile
     uv.data.foreach_set("uv", uvs.ravel())
+    if isinstance(T, RealTerrain):
+        folder = os.path.join(T.G.dir, f"plan_{site['true_north_deg']:.2f}_{T.cx:.2f}_{T.cy:.2f}_clear{site['terrain'].get('clear_m', 0.0):.1f}_mow{site['terrain'].get('mow_m', 0.0):.1f}_season3")
+        os.makedirs(folder, exist_ok=True)
+        T.textures = ground_textures(T, folder)
+        for key, g in T.textures.items():
+            x0, y0, x1, y1 = g["box"]
+            lay = me.uv_layers.new(name=f"Site_{key}")
+            lay.data.foreach_set("uv", np.column_stack([(uvs[:, 0] - x0) / (x1 - x0), (uvs[:, 1] - y0) / (y1 - y0)]).ravel())
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
     me.update()
     if material is not None:
@@ -119,6 +387,10 @@ def build_terrain(site: dict, coll, material) -> Terrain:
     ob = bpy.data.objects.new("SiteTerrain", me)
     coll.objects.link(ob)
     T.xs, T.ys, T.Z = xs, ys, Z
+    if isinstance(T, RealTerrain):
+        build_sea(T, coll)
+    global LAST_TERRAIN
+    LAST_TERRAIN = T
     return T
 
 
@@ -132,10 +404,12 @@ def sample_height(T: Terrain, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return (z00 * (1 - fx) + z10 * fx) * (1 - fy) + (z01 * (1 - fx) + z11 * fx) * fy
 
 
-def in_view(px, py, views) -> np.ndarray:
+def in_view(px, py, views, margin: float = 0.0) -> np.ndarray:
     """Points between a camera and the building it looks at: inside the
     wedge from the camera (1.5 m wide there) to the building's span (plus
-    3 m) at the target. ``views`` is [((cx, cy), (tx, ty), half_span)]."""
+    3 m) at the target, widened by ``margin`` (a plant's reach: a tree
+    standing outside the wedge can still hang its crown in front of the
+    lens). ``views`` is [((cx, cy), (tx, ty), half_span)]."""
     hit = np.zeros(np.shape(px), bool)
     for (cx, cy), (tx, ty), half in views or []:
         ux, uy = tx - cx, ty - cy
@@ -143,7 +417,7 @@ def in_view(px, py, views) -> np.ndarray:
         ux, uy = ux / L, uy / L
         along = (px - cx) * ux + (py - cy) * uy
         side = np.abs(-(px - cx) * uy + (py - cy) * ux)
-        hit |= (along > -2.0) & (along < L) & (side < 1.5 + (half + 3.0) * np.clip(along, 0, None) / L)
+        hit |= (along > -2.0 - margin) & (along < L) & (side < 1.5 + margin + (half + 3.0) * np.clip(along, 0, None) / L)
     return hit
 
 
@@ -163,21 +437,35 @@ def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
         d = _seg_distance(p[:, 0], p[:, 1], T.site["outline"])
         band = (d >= plant["near_m"]) & (d <= plant["far_m"])
         p, d = p[band], d[band]
+        if isinstance(T, RealTerrain) and len(p):
+            from architectworks.realsite import COVER
+
+            c = T.cover(p[:, 0], p[:, 1])
+            on = plant.get("cover", "any")
+            ok = (c != COVER.index("water")) if on == "any" else (c == COVER.index(on))
+            p, d = p[ok], d[ok]
         if sp <= 0:
             # ground cover thins out over the outer part of its band rather
             # than stopping along a line
             near, far = plant["near_m"], plant["far_m"]
             p = p[rng.uniform(0, 1, len(p)) < 1.0 - _smoothstep(near + 0.5 * (far - near), far, d)]
         if sp > 0 and views:
-            p = p[~in_view(p[:, 0], p[:, 1], views)]
+            p = p[~in_view(p[:, 0], p[:, 1], views, margin=0.6 * sp)]
         if sp > 0:
+            # at least ``sp`` apart: a grid of cells ``sp`` wide, and each
+            # new point checked against the points in the nine round it
+            cells: dict = {}
+            for q in out:
+                cells.setdefault((int(q[0] // sp), int(q[1] // sp)), []).append(q)
             keep = []
             for q in p:
                 if len(out) + len(keep) >= want:
                     break
-                others = np.vstack([out, np.asarray(keep).reshape(-1, 2)]) if len(keep) else out
-                if len(others) == 0 or np.min(np.hypot(*(others - q).T)) >= sp:
+                ci, cj = int(q[0] // sp), int(q[1] // sp)
+                near = [o for di in (-1, 0, 1) for dj in (-1, 0, 1) for o in cells.get((ci + di, cj + dj), ())]
+                if not near or min(math.hypot(o[0] - q[0], o[1] - q[1]) for o in near) >= sp:
                     keep.append(q)
+                    cells.setdefault((ci, cj), []).append(q)
             out = np.vstack([out, np.asarray(keep).reshape(-1, 2)])
         else:
             out = np.vstack([out, p[: want - len(out)]])
@@ -346,7 +634,13 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
     sources = bpy.data.collections.new("SITE_SOURCES")
     scene.collection.children.link(sources)
     ground = materials.get(site["terrain"]["ground"])
-    T = build_terrain(site, coll, ground)
+    real = (assets or {}).get("ground") if site["terrain"].get("source") == "usgs" else None
+    if site["terrain"].get("source") == "usgs" and not real:
+        log("site: the real ground is not fetched (aw assets); inventing it")
+    T = build_terrain(site, coll, ground, real)
+    if real and ground is not None:
+        detail = ((assets or {}).get("materials", {}).get(site["terrain"]["ground"]) or {}).get("maps", {}).get("diff")
+        ground_from_photo(ground, T.textures, mean_luminance(detail) if detail else 0.2)
     counts = {}
     models = (assets or {}).get("models", {})
     for k, p in enumerate(site["planting"]):
@@ -360,6 +654,14 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
         if lc.name == "SITE_SOURCES":
             lc.exclude = True
     sky = set_sky(site, (assets or {}).get("sky"))
+    if ground is not None:
+        matte(ground)
+    if sky["kind"] == "hdri":
+        haze = horizon_radiance((assets or {})["sky"]["hdr"])
+        for m in (ground, bpy.data.materials.get("M_Sea")):
+            if m is not None:
+                add_haze(m, haze)
+        sky["haze"] = {"per_m": HAZE, "colour": [round(v, 3) for v in haze]}
     scene = bpy.context.scene
     for vt in ("AgX", "Filmic", "Standard"):
         try:
@@ -369,4 +671,10 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
             continue
     scene.view_settings.exposure = (site.get("sky") or {}).get("exposure", 0.0) if sky["kind"] == "hdri" else 0.3
     log(f"site: terrain {len(T.xs)}x{len(T.ys)} grid; planting {counts}")
-    return {"terrain_grid": [len(T.xs), len(T.ys)], "planting": counts, "sun": site["sun"], "sky": sky}
+    out = {"terrain_grid": [len(T.xs), len(T.ys)], "planting": counts, "sun": site["sun"], "sky": sky}
+    if isinstance(T, RealTerrain):
+        out["ground"] = {"source": T.G.meta.get("source"), "lat": T.G.lat, "lon": T.G.lon, "pad_elevation_m": round(T.pad_elev, 2), "sea_z": round(T.sea_z, 3), "textures": T.textures, "clearing_from": T.clear_offset}
+        log(f"site: real ground, pad at {T.pad_elev:.1f} m above sea level, sea at z = {T.sea_z:.1f} m")
+        if T.clear_offset:
+            log(f"site: round the house, ground borrowed from {T.clear_offset[0]:+.0f}, {T.clear_offset[1]:+.0f} m (plan) away")
+    return out

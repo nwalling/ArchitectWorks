@@ -131,7 +131,7 @@ What the comparison still shows: the model's music room sits about 2'-0" further
 
 ### Textures and the site
 
-The previews can now show the house textured, in a landscape. There is no site plan, so the landscape is invented, and the spec's `site` section says so (basis `assumed`).
+The previews can now show the house textured, in a landscape. There is no site plan, so without a map pin the landscape is invented, and the spec's `site` section says so (basis `assumed`). The example now stands on real ground: see [On the real site](#on-the-real-site-and-walking-round-it). What follows describes the invented landscape, which is still what you get with `terrain: {source: invented}`.
 
 - **Textures.** Each material can name a photographic texture set from [Poly Haven](https://polyhaven.com) (CC0): rubble stone (`stone_wall`), redwood (`rough_wood`, tinted toward redwood), shingles (`roof_slates_02`, darkened toward composition shingles), worn concrete, gravel on the built-up roofs, and withered grass for the ground. The ground gets large, slow patches of light and dark, because a 2 m photo repeated across a hillside averages to one flat colour. Texture coordinates are in metres at true scale. Conical roofs are mapped so shingle courses run level round them, and curved stone wraps round its wall instead of stretching.
 - **What comes from the drawings.** Finished grade is 99'-7" (the elevations' FIN. GRADE line, about 5" under the bedroom floor). The ground falls to the north, as their grade lines fall toward the landing and the sunken music room. True north comes from the roof plan's arrow, and it agrees with which way each elevation looks.
@@ -150,6 +150,38 @@ aw build projects/example-house/house.yaml --preview
 ![From the air](docs/site/site-aerial.jpg)
 
 Without the download everything still builds, with flat or procedural materials. The site never goes to Unreal's FBX set: Unreal should build its own landscape and foliage from the same `site` data.
+
+### On the real site, and walking round it
+
+The owner sent a map pin: 36.2364° N, 121.8047° W, a bench on the Big Sur coast 159 m up, forest behind it and Pfeiffer Beach below. With `terrain: {source: usgs}` the site stops being invented, and `aw assets` fetches the real one from [The National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map) (public domain) into `assets/site/`:
+
+- **Ground.** USGS 3DEP elevation at 1 m for 600 m round the pin, and at 15 m out to 6 km. The house sits on a pad graded into it at the survey's median height under the footprint, so cut and fill roughly balance, and the drawings' finished grade still holds at the walls.
+- **The sea.** Where the survey says sea level is. The Pacific is a plane at 0 m that carries on to the horizon, which is also how the Pacific does it.
+- **Colour, and what grows where.** NAIP aerial photographs: natural colour at 0.5 m, false-colour infrared at 1 m. Near infrared against red (NDVI) sorts every metre into tree canopy, scrub, grass, bare ground and water, and each planting entry grows only on its `cover`: trees where the photograph shows canopy, coastal scrub where it shows scrub, and so on. The photographs were flown in a greener month through a camera with opinions, so they are regraded to September: straw for the grass, grey-green for the sage, the dark of oak and redwood, tan for the roads. The real trails, ridges and shadows stay where they are.
+- **The clearing.** The pin lands on an existing house, a pool and two drives, which the aerial photograph would otherwise paint flat round the new house like a very detailed rug. Within `clear` (130 ft) of the building, the photographs and the cover read from them are swapped for a patch of hillside from nearby. The patch is chosen so that the ground round *it* looks like the ground round the house, place for place, and the seam doesn't show. No trees within 30 ft: California's defensible-space rule, zone 1, and the fire marshal is not someone to argue with about trees.
+- **Haze.** Distant ground and sea fade toward the sky photograph's own horizon at 1.5×10⁻⁴ per metre (about 26 km visibility, a clear day on the coast), in the materials themselves, so the renders and the web explorer fade alike.
+- **Still stand-ins.** The plants are Poly Haven models, not the real species: broadleaf trees stand in for coast live oak and bay laurel, a fir for the redwoods in the canyon. The sky is a photograph of somewhere else entirely, turned so its sun stands where the Big Sur sun does at 3:45 pm on 20 September.
+
+```bash
+aw assets projects/example-house/house.yaml                 # textures, plants, sky, and the USGS ground
+aw build projects/example-house/house.yaml --preview --web  # about 25 minutes of Cycles on 4 CPU cores
+```
+
+| From the south-west | Over the roofs to the sea |
+| --- | --- |
+| ![South-west](docs/site/site-southwest.jpg) | ![To the sea](docs/site/site-ocean.jpg) |
+
+![From the air](docs/site/site-aerial.jpg)
+
+**Walking round it in Blender.** Open `out/house/generated.blend`. It opens looking through the south-west camera, with Cycles set up, so F12 renders what the previews show. The other viewpoints are cameras in the `VIEWS` collection: select one and press Ctrl+Numpad 0 to look through it. To walk, choose View > Navigation > Walk Navigation (Shift+`): the mouse looks, W A S D walk, Q and E go down and up, Tab switches between walking (with gravity) and flying, Shift hurries, and the scroll wheel sets the pace. Click to stay where you are, right-click to go back. Viewport shading set to Rendered shows Cycles live; on a CPU it sharpens over a few seconds each time you stop.
+
+**Walking round it in a browser.** `--web` writes `out/house/web/`: a static page with the house as glTF, the ground, the plants (as models up close and cut-out cards beyond), the sky and a few viewpoints. It needs a web server, not a file:// URL:
+
+```bash
+python -m http.server -d projects/example-house/out/house/web 8000   # then open http://localhost:8000
+```
+
+Drag to look, W A S D or the arrows to walk, click the ground to go there, or switch to Orbit. Long-press any part of the house to see which sheet it came from. The viewer's source is in `web/src` (three.js); the build bundles it with esbuild, which needs Node and one `npm ci` in `web/`.
 
 ## Phase 0 status
 

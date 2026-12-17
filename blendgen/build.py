@@ -553,6 +553,9 @@ def render_preview(resolved: dict, out_dir: str, samples: int) -> str:
 
     if has_site:
         photoreal(scene, samples)
+        for ob in bpy.data.objects:
+            if "handedness" in ob.name.lower():
+                ob.hide_render = True  # for checking imports, not for looking at
     else:
         scene.render.engine = "CYCLES"
         scene.cycles.device = "CPU"
@@ -714,6 +717,9 @@ SITE_SHOTS = {
     "site-southwest": ((1.0, 0.25), 1.45, 1.7, 2.6, 32),
     "site-northwest": ((-0.25, -1.0), 1.45, 1.7, 2.4, 32),
     "site-aerial": ((0.9, -0.8), 1.9, 16.0, 1.0, 30),
+    # from above the north side, over the roofs and down to the sea (due
+    # south at the Big Sur site, 300-400 m off): aimed 150 m past the house
+    "site-ocean": ((-0.6, -0.8), 1.5, 24.0, -40.0, 24, 150.0),
 }
 
 
@@ -724,12 +730,51 @@ def site_cameras() -> dict[str, tuple[Vector, Vector, float, float]]:
     xs, ys = [c.x for c in corners], [c.y for c in corners]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     span = max(max(xs) - min(xs), max(ys) - min(ys))
+    # on real ground the cameras stand on it (once it is built)
+    import numpy as np
+
+    T = getattr(sys.modules.get("aw_landscape"), "LAST_TERRAIN", None)
     out = {}
-    for name, ((dx, dy), dist_f, eye_h, target_h, lens) in SITE_SHOTS.items():
-        target = Vector((cx, cy, target_h))
-        loc = target + Vector((dx, dy, 0.0)).normalized() * (span * dist_f)
+    for name, ((dx, dy), dist_f, eye_h, target_h, lens, *beyond) in SITE_SHOTS.items():
+        d = Vector((dx, dy, 0.0)).normalized()
+        target = Vector((cx, cy, target_h)) - d * (beyond[0] if beyond else 0.0)
+        loc = Vector((cx, cy, target_h)) + d * (span * dist_f)
         loc.z = eye_h
+        if T is not None and hasattr(T, "G"):
+            ground = float(T.height(np.array([loc.x]), np.array([loc.y]))[0])
+            loc.z = ground + (eye_h if eye_h < 5.0 else eye_h * 0.75)
+            # downhill of the house the slope can hide it: stand higher
+            # (a rock, a deck, a ladder) until the line to the target clears
+            # the ground by half a metre
+            t = np.linspace(0.02, 0.96, 80)
+            g = T.height(loc.x + t * (target.x - loc.x), loc.y + t * (target.y - loc.y))
+            loc.z = max(loc.z, float(np.max((g + 0.5 - t * target.z) / (1.0 - t))))
         out[name] = (loc, target, lens, span / 2)
+    return out
+
+
+def place_site_cameras() -> dict:
+    """The site shots as cameras in the .blend (collection VIEWS), the
+    south-west one active, so the file opens on a view worth rendering (F12)
+    and walking from (View > Navigation > Walk)."""
+    scene = bpy.context.scene
+    coll = bpy.data.collections.get("VIEWS")
+    if coll is None:
+        coll = bpy.data.collections.new("VIEWS")
+        scene.collection.children.link(coll)
+    out = {}
+    for name, (loc, target, lens, _) in site_cameras().items():
+        cam = bpy.data.objects.get(name)
+        if cam is None:
+            cam = bpy.data.objects.new(name, bpy.data.cameras.new(name))
+            coll.objects.link(cam)
+        cam.data.lens = lens
+        cam.data.clip_end = 50_000.0  # the far survey is 6 km out, the sea's horizon farther
+        cam.location = loc
+        cam.rotation_euler = (target - loc).to_track_quat("-Z", "Y").to_euler()
+        out[name] = cam
+    if out:
+        scene.camera = out.get("site-southwest") or next(iter(out.values()))
     return out
 
 
@@ -744,14 +789,7 @@ def render_site_shots(resolved: dict, out_dir: str, samples: int) -> list[str]:
         if "handedness" in ob.name.lower():
             ob.hide_render = True
     out = []
-    for name, (loc, target, lens, _) in site_cameras().items():
-        data = bpy.data.cameras.new(name)
-        data.lens = lens
-        data.clip_end = 5000.0
-        cam = bpy.data.objects.new(name, data)
-        scene.collection.objects.link(cam)
-        cam.location = loc
-        cam.rotation_euler = (target - loc).to_track_quat("-Z", "Y").to_euler()
+    for name, cam in place_site_cameras().items():
         scene.camera = cam
         path = os.path.join(out_dir, "preview", name + ".png")
         scene.render.filepath = path
@@ -912,8 +950,11 @@ def sibling(name: str):
     neighbours are not importable as a package)."""
     import importlib.util
 
+    if f"aw_{name}" in sys.modules:
+        return sys.modules[f"aw_{name}"]
     spec_ = importlib.util.spec_from_file_location(f"aw_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py"))
     mod = importlib.util.module_from_spec(spec_)
+    sys.modules[f"aw_{name}"] = mod
     spec_.loader.exec_module(mod)
     return mod
 
@@ -947,11 +988,25 @@ def main(argv: list[str]) -> int:
         landscape = sibling("landscape")
         mats = {m.name: m for m in bpy.data.materials}
         # keep the eye-level shots' foregrounds clear of shrubs and trees
-        views = [((loc.x, loc.y), (tgt.x, tgt.y), half) for loc, tgt, _, half in site_cameras().values() if loc.z < 5.0]
+        # (the high shots only need the air round the camera clear)
+        views = []
+        for name, (loc, tgt, _, half) in site_cameras().items():
+            if SITE_SHOTS[name][2] >= 5.0:
+                tgt, half = loc + (tgt - loc).normalized() * 6.0, 0.0
+            views.append(((loc.x, loc.y), (tgt.x, tgt.y), half))
         report["site"] = landscape.build_site(resolved["site"], assets, mats, log, views=views)
         report["site"]["interior_lights"] = interior_lights(resolved)
         sky = (assets or {}).get("sky") or {}
-        report["site"]["finish"] = finish(bpy.context.scene, (sky.get("sun") or {}).get("horizon_rgb"))
+        # aerial perspective is in the ground's and sea's shaders when the sky
+        # is photographed (landscape.add_haze); else by the compositor's mist
+        shader_haze = bool((report["site"].get("sky") or {}).get("haze"))
+        report["site"]["finish"] = finish(bpy.context.scene, None if shader_haze else (sky.get("sun") or {}).get("horizon_rgb"))
+        place_site_cameras()
+        photoreal(bpy.context.scene, args.samples)
+        for ob in bpy.data.objects:
+            if "handedness" in ob.name.lower():
+                ob.hide_render = True
+        bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = 1800, 1050
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out_dir, "generated.blend"), relative_remap=True)
     if args.web:
         report["web"] = sibling("webexport").export(os.path.abspath(args.web), BUILDING, site_cameras(), report.get("site"), log)

@@ -153,6 +153,13 @@ def fetch(spec: BuildingSpec, root: Path, log=print) -> dict[str, Any]:
         for rel, f in b.get("include", {}).items():
             total += _download(f["url"], f["md5"], dest.parent / rel, log)
         index["models"][asset] = {"blend": str(dest.relative_to(root))}
+    site = spec.site
+    if site is not None and site.terrain.source == "usgs":
+        from architectworks import realsite
+        from architectworks.units import to_metres
+
+        log(f"  site ground round {site.location.latitude:.5f}, {site.location.longitude:.5f} (USGS)")
+        index["site"] = realsite.fetch(site.location.latitude, site.location.longitude, round(to_metres(site.terrain.extent), 1), root.parent, log)
     root.mkdir(parents=True, exist_ok=True)
     (root / "index.json").write_text(json.dumps(index, indent=1) + "\n", encoding="utf-8")
     index["downloaded_bytes"] = total
@@ -188,4 +195,10 @@ def resolved_assets(spec: BuildingSpec, root: Path) -> dict[str, Any] | None:
         e = idx["hdris"][spec.site.sky.hdri]
         if (root / e["hdr"]).exists():
             sky = {"asset": spec.site.sky.hdri, "hdr": str((root / e["hdr"]).resolve()), "web": str((root / e["web"]).resolve()), "sun": e.get("sun")}
-    return {"root": str(root.resolve()), "materials": mats, "models": models, "sky": sky, "license": "CC0 (polyhaven.com)"}
+    ground = None
+    if spec.site and spec.site.terrain.source == "usgs" and idx.get("site"):
+        g = idx["site"]
+        folder = (root.parent / g["dir"]).resolve()
+        if (folder / "site.json").exists():
+            ground = {**json.loads((folder / "site.json").read_text(encoding="utf-8")), "dir": str(folder)}
+    return {"root": str(root.resolve()), "materials": mats, "models": models, "sky": sky, "ground": ground, "license": "CC0 (polyhaven.com)"}

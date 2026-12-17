@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 
 import bpy
 import numpy as np
@@ -81,6 +82,12 @@ def export_terrain(path: str, name: str = "SiteTerrain") -> dict | None:
     nx = int(np.argmax(co[:, 1] != co[0, 1])) or len(co)
     ny = len(co) // nx
     xs, ys, z = co[:nx, 0], co[::nx, 1], co[:, 2].reshape(ny, nx)
+    # a browser gets every line within 30 m of the building's middle (where
+    # the ground drops under the floors) and every other line beyond
+    keep = lambda a: np.flatnonzero((np.abs(a - (a[0] + a[-1]) / 2) < 30.0) | (np.arange(len(a)) % 2 == 0) | (np.arange(len(a)) == len(a) - 1))
+    ix, iy = keep(xs), keep(ys)
+    xs, ys, z = xs[ix], ys[iy], z[np.ix_(iy, ix)]
+    nx, ny = len(xs), len(ys)
     with open(path, "wb") as f:
         f.write(np.array([nx, ny], "<u4").tobytes())
         for a in (xs, ys, z):
@@ -132,10 +139,13 @@ def export(out_dir: str, building_coll: str, cameras: dict, site_report: dict | 
     meta["terrain"] = export_terrain(os.path.join(out_dir, TERRAIN))
     if meta["terrain"] is not None:
         meta["scatter"] = {"file": SCATTER, "models": export_scatter(os.path.join(out_dir, SCATTER))}
-    meta["cameras"] = {name: {"location": list(map(float, loc)), "target": list(map(float, tgt)), "lens_mm": lens} for name, (loc, tgt, lens, _) in cameras.items()}
+    T = getattr(sys.modules.get("aw_landscape"), "LAST_TERRAIN", None)
+    ground = (lambda p: float(T.height(np.array([p[0]]), np.array([p[1]]))[0])) if T is not None else (lambda p: 0.0)
+    meta["cameras"] = {name: {"location": list(map(float, loc)), "target": list(map(float, tgt)), "lens_mm": lens, "above_ground": round(float(loc[2]) - ground(loc), 2)} for name, (loc, tgt, lens, _) in cameras.items()}
     if site_report:
         meta["sky"] = site_report.get("sky")
         meta["sun"] = site_report.get("sun")
+        meta["ground"] = site_report.get("ground")  # real ground: photographs and the sea
     with open(os.path.join(out_dir, "blender_web.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1)
     n = sum(m["count"] for m in meta.get("scatter", {}).get("models", []))

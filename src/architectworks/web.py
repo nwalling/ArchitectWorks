@@ -190,6 +190,33 @@ def sky_files(sky: dict, rotation_deg: float, dest: Path) -> dict:
     }
 
 
+# ---- real ground --------------------------------------------------------------------
+
+
+def ground_files(ground: dict | None, detail_path: str | None, dest: Path) -> dict | None:
+    """The aerial photographs Blender laid on the plan, as WebP, and how
+    bright the close-up ground texture is on average (the explorer lays the
+    texture's light and dark over the photograph, as Blender does)."""
+    if not ground or not ground.get("textures"):
+        return None
+    cv2, np = _cv()
+    out = {"sea_z": ground.get("sea_z"), "source": ground.get("source")}
+    for key, g in ground["textures"].items():
+        img = cv2.imread(g["file"], cv2.IMREAD_COLOR)
+        if img is None:
+            raise FileNotFoundError(g["file"])
+        rel = f"textures/ground_{key}.webp"
+        (dest / "textures").mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(dest / rel), img, [cv2.IMWRITE_WEBP_QUALITY, 82])
+        out[key] = {"file": rel, "box": g["box"]}
+    lum = 0.2
+    if detail_path:
+        small = _read(detail_path, 64)
+        lum = float((srgb_to_linear(small) @ np.array([0.2126, 0.7152, 0.0722], np.float32)).mean())
+    out["detail_lum"] = round(lum, 4)
+    return out
+
+
 # ---- plants ----------------------------------------------------------------------
 
 
@@ -307,14 +334,14 @@ def bundle_viewer(dest: Path, log=print) -> None:
 
 # ---- viewpoints ------------------------------------------------------------------
 
-OUTSIDE = {"site-southwest": "South-west lawn", "site-northwest": "North-west approach", "site-aerial": "From the air"}
+OUTSIDE = {"site-southwest": "South-west", "site-northwest": "North-west approach", "site-ocean": "Toward the Pacific", "site-aerial": "From the air"}
 
 
 def viewpoints(spec, resolved: dict, cameras: dict) -> list[dict]:
     """The site cameras the renders use, then a standpoint in each named
     room: the middle of its parts in plan, eye height above its floor."""
     _, np = _cv()
-    views = [{"id": k, "label": OUTSIDE.get(k, k), "position": v["location"], "target": v["target"], "fly": v["location"][2] > 5} for k, v in cameras.items()]
+    views = [{"id": k, "label": OUTSIDE.get(k, k), "position": v["location"], "target": v["target"], "fly": v.get("above_ground", v["location"][2]) > 5} for k, v in cameras.items()]
     verts = {c["name"]: np.asarray(c["mesh"]["verts"], float) for c in resolved["components"]}
     parts = defaultdict(list)
     for p in resolved["placements"]:
@@ -340,6 +367,9 @@ def viewpoints(spec, resolved: dict, cameras: dict) -> list[dict]:
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 
+HAZE_PER_M = 1.5e-4  # as blendgen/landscape.py's HAZE: the renders and the explorer fade alike
+
+
 def caption(site: dict | None, sky: dict | None, plants: dict) -> tuple[str, list[str]]:
     """A line under the title, and what is drawn and what is not."""
     truth = ["The house is modelled from the drawings. Long-press (or click and hold) any part to see the sheet it came from; parts marked assumed are not on the drawings."]
@@ -362,7 +392,7 @@ def caption(site: dict | None, sky: dict | None, plants: dict) -> tuple[str, lis
     if sky:
         truth.append(f"The sky is a photograph, turned so that its sun stands where the real sun would{' at ' + when if when else ''}; the shadows are cast by that sun.")
     if any(m.get("impostor") for m in plants.values()):
-        truth.append("Distant trees are cut-out cards (impostors), and plants are lighter versions of the models in the Blender renders, to keep the browser quick.")
+        truth.append("Past a few metres, plants are cut-out cards (impostors), and up close they are lighter versions of the models in the Blender renders, to keep the browser quick.")
     truth.append("The rooms are empty: the drawings show no furniture. The glass doors let you walk through, as if open.")
     return " · ".join(parts), truth
 
@@ -400,6 +430,8 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
             gltf_quantize(web / meta["glb"], None, log)
             meta["bytes"] = (web / meta["glb"]).stat().st_size
     bundle_viewer(web, log)
+    gmat = ((site or {}).get("terrain") or {}).get("ground")
+    ground = ground_files(bw.get("ground"), ((tex_for.get(gmat) or {}).get("maps") or {}).get("diff"), web)
     scene = {
         "format": "architectworks-web",
         "version": 1,
@@ -414,10 +446,12 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
         "planting": [{k: p.get(k) for k in ("polyhaven", "count", "near_m", "far_m", "note")} for p in (site or {}).get("planting", [])],
         "sky": sky,
         "sun": (site or {}).get("sun"),
-        "haze": {"rgb": (sky or {}).get("horizon_rgb") or [0.62, 0.68, 0.75], "start_m": 30.0, "density": 4.5e-4},
+        "haze": {"rgb": (sky or {}).get("horizon_rgb") or [0.62, 0.68, 0.75], "density": HAZE_PER_M, "law": "exp"},
         "site": {k: (site or {}).get(k) for k in ("location", "true_north_deg", "north", "grade_m", "source")},
         "viewpoints": viewpoints(spec, resolved, bw.get("cameras", {})),
-        "credits": "Textures, plant models and sky from Poly Haven (polyhaven.com), CC0.",
+        "ground": ground,
+        "credits": "Textures, plant models and sky from Poly Haven (polyhaven.com), CC0."
+        + (" Ground and sea: USGS 3DEP elevation and NAIP aerial photographs (The National Map), public domain." if ground else ""),
     }
     scene["caption"], scene["truth"] = caption(site, sky, plants)
     # what the explorer fetches before its first frame, for its progress bar
