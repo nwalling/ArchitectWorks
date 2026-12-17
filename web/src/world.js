@@ -91,10 +91,12 @@ export async function loadSky(f, sky, renderer) {
   // The background: radiance stored as log2 in 8 bits (see web.py), drawn on
   // a dome that follows the camera, so the tone mapping treats it like
   // everything else in the frame.
-  const bgTex = await f.texture(sky.background, { repeat: false, anisotropy: 4 });
+  const bgTex = await f.texture(sky.background, { repeat: false, anisotropy: 1 });
   bgTex.wrapS = THREE.RepeatWrapping;
-  bgTex.generateMipmaps = true;
-  bgTex.minFilter = THREE.LinearMipmapLinearFilter;
+  // no mipmaps: where the longitude wraps from 1 to 0 they would draw a
+  // seam down the sky, and the sky has no fine detail to alias
+  bgTex.generateMipmaps = false;
+  bgTex.minFilter = THREE.LinearFilter;
   const [lo, hi] = sky.background_log2_range;
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(4000, 64, 32),
@@ -163,9 +165,10 @@ export async function makeMaterials(f, defs, quality) {
     };
     let mat;
     if (glass && quality.glass) {
-      mat = new THREE.MeshPhysicalMaterial({ ...params, transmission: m.transmission, ior: m.ior || 1.5, thickness: 0.012, specularIntensity: 1 });
+      // a pane has two faces and three.js draws one: twice the reflection
+      mat = new THREE.MeshPhysicalMaterial({ ...params, transmission: m.transmission, ior: m.ior || 1.5, thickness: 0.012, specularIntensity: 1, specularColor: new THREE.Color(2, 2, 2) });
     } else if (glass || m.translucent) {
-      mat = new THREE.MeshPhysicalMaterial({ ...params, transparent: true, opacity: Math.max(0.12, m.color[3] ?? 0.25), depthWrite: false, ior: m.ior || 1.5 });
+      mat = new THREE.MeshPhysicalMaterial({ ...params, transparent: true, opacity: Math.max(0.12, m.color[3] ?? 0.25), depthWrite: false, ior: m.ior || 1.5, specularColor: new THREE.Color(2, 2, 2) });
     } else {
       mat = new THREE.MeshStandardMaterial(params);
     }
@@ -200,10 +203,19 @@ export async function makeMaterials(f, defs, quality) {
   return out;
 }
 
+// Several changes to one material's shader, each with its own key.
+export function patch(mat, key, fn) {
+  const prev = mat.onBeforeCompile;
+  const keys = (mat.userData.awKeys = [...(mat.userData.awKeys || []), key]);
+  mat.onBeforeCompile = (shader, r) => { prev.call(mat, shader, r); fn(shader, r); };
+  mat.customProgramCacheKey = () => keys.join('|');
+  mat.needsUpdate = true;
+}
+
 // Ground seen from a distance: two slow noises vary its brightness and tint,
 // as the Blender material does (shade, scrub, damper ground).
 export function addMacroVariation(mat) {
-  mat.onBeforeCompile = (shader) => {
+  patch(mat, 'aw-ground', (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;');
@@ -221,8 +233,99 @@ export function addMacroVariation(mat) {
         float patchy = smoothstep(0.42, 0.68, awFbm(vGround * 0.012 + 13.0)) * 0.8;
         diffuseColor.rgb *= swell;
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.46, 0.26), patchy);`);
+  });
+}
+
+// ---- indoors ----------------------------------------------------------------------
+
+// Where the house roofs the ground over, seen from above: how much each spot
+// is covered (blurred, so it fades out past the eaves and toward the
+// windows) and how high its roof is. The house's materials read it to take
+// most of the sky's light away indoors, which Cycles does by tracing and a
+// browser cannot. The sun still comes in through the glass by the shadow map.
+export function roofMap(meshes, { cell = 0.25, blurM = 1.0, pad = 3 } = {}) {
+  const box = new THREE.Box3();
+  for (const m of meshes) box.expandByObject(m);
+  const x0 = box.min.x - pad, z0 = box.min.z - pad;
+  const nx = Math.ceil((box.max.x - box.min.x + 2 * pad) / cell);
+  const nz = Math.ceil((box.max.z - box.min.z + 2 * pad) / cell);
+  const y0 = box.min.y, span = Math.max(1, box.max.y - box.min.y);
+  const ray = new THREE.Raycaster();
+  ray.firstHitOnly = true;
+  ray.far = span + 2;
+  const o = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0);
+  let cover = new Float32Array(nx * nz);
+  let top = new Float32Array(nx * nz).fill(-1);
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      ray.set(o.set(x0 + (i + 0.5) * cell, box.max.y + 1, z0 + (j + 0.5) * cell), down);
+      const hit = ray.intersectObjects(meshes, false)[0];
+      if (hit) { cover[j * nx + i] = 1; top[j * nx + i] = hit.point.y; }
+    }
+  }
+  const r = Math.max(1, Math.round(blurM / cell));
+  const pass = (src, horiz, op) => {
+    const out = new Float32Array(src.length);
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        let acc = op === 'max' ? -1 : 0, n = 0;
+        for (let k = -r; k <= r; k++) {
+          const ii = horiz ? i + k : i, jj = horiz ? j : j + k;
+          if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
+          const v = src[jj * nx + ii];
+          if (op === 'max') acc = Math.max(acc, v); else { acc += v; n++; }
+        }
+        out[j * nx + i] = op === 'max' ? acc : acc / n;
+      }
+    }
+    return out;
   };
-  mat.customProgramCacheKey = () => 'aw-ground';
+  for (let k = 0; k < 2; k++) cover = pass(pass(cover, true, 'mean'), false, 'mean');
+  top = pass(pass(top, true, 'max'), false, 'max');
+  const px = new Uint8Array(nx * nz * 4);
+  for (let k = 0; k < nx * nz; k++) {
+    px[4 * k] = Math.round(255 * cover[k]);
+    px[4 * k + 1] = top[k] < 0 ? 0 : Math.round(255 * Math.min(1, Math.max(0, (top[k] - y0) / span)));
+    px[4 * k + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(px, nx, nz, THREE.RGBAFormat);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return {
+    awRoof: { value: tex },
+    awRoofBox: { value: new THREE.Vector4(x0, z0, 1 / (nx * cell), 1 / (nz * cell)) },
+    awRoofY: { value: new THREE.Vector2(y0, span) },
+  };
+}
+
+// Indoors, the sky's diffuse light falls to ``diffuse`` of what it is
+// outside, and its reflections to ``specular``.
+export function addIndoor(mat, uniforms, diffuse = 0.28, specular = 0.4) {
+  patch(mat, 'aw-indoor', (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAwPos;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 awWp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          awWp = instanceMatrix * awWp;
+        #endif
+        vAwPos = (modelMatrix * awWp).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vAwPos;
+        uniform sampler2D awRoof;
+        uniform vec4 awRoofBox;
+        uniform vec2 awRoofY;`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        {
+          vec4 awR = texture2D(awRoof, (vAwPos.xz - awRoofBox.xy) * awRoofBox.zw);
+          float awUnder = smoothstep(0.05, 0.45, awRoofY.x + awR.g * awRoofY.y - vAwPos.y);
+          float awIn = awR.r * awUnder;
+          iblIrradiance *= mix(1.0, ${diffuse.toFixed(3)}, awIn);
+          radiance *= mix(1.0, ${specular.toFixed(3)}, awIn);
+        }`);
+  });
 }
 
 // ---- house ------------------------------------------------------------------------

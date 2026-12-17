@@ -1,11 +1,11 @@
 // Everything planted: one instanced mesh per model variant and material.
-// Trees near the camera are meshes; further off they are impostors (a card
-// facing the camera, showing the tree from the nearest of eight bearings,
-// lit through its normal sheet). Grass is drawn only round the camera,
-// thinning toward the edge of that circle.
+// Trees and grass near the camera are meshes; further off they are
+// impostors (a card facing the camera, showing the plant from the nearest
+// of the bearings it was rendered from, lit through its normal sheet).
+// Shrubs and rocks are meshes out to a distance and then not drawn.
 
 import * as THREE from 'three';
-import { fromBlender } from './world.js';
+import { fromBlender, patch } from './world.js';
 
 const FIELDS = 6; // x, y, z, turn, scale, variant
 
@@ -15,9 +15,34 @@ function hash01(i) {
   return (h >>> 0) / 4294967296;
 }
 
-function impostorMaterial(color, normal, imp) {
+// Alpha-tested leaves and blades thin out with distance, as the texture's
+// smaller mipmaps average their alpha toward nothing. Raising alpha with the
+// mip level keeps them as full as they are up close.
+// (Too much and a sparse canopy closes into a block: trees' cards get none.)
+const alphaByMip = (k) => `
+  #ifdef USE_MAP
+  {
+    vec2 awDx = dFdx(awTexel), awDy = dFdy(awTexel);
+    float awMip = max(0.0, 0.5 * log2(max(dot(awDx, awDx), dot(awDy, awDy))));
+    diffuseColor.a *= 1.0 + min(awMip, 4.0) * ${k.toFixed(3)};
+  }
+  #endif
+  #include <alphatest_fragment>`;
+
+export function keepFoliageFull(mat, k = 0.15) {
+  patch(mat, 'aw-alpha', (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', `
+      #ifdef USE_MAP
+        vec2 awTexel = vMapUv * vec2(textureSize(map, 0));
+      #endif
+      ${alphaByMip(k)}`);
+  });
+}
+
+function impostorMaterial(color, normal, imp, alphaK) {
   const mat = new THREE.MeshStandardMaterial({ map: color, normalMap: normal, alphaTest: 0.5, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   const [w, h] = imp.size_m;
+  const [cw, ch] = imp.cell_px;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.awSize = { value: new THREE.Vector2(w, h) };
     shader.uniforms.awGrid = { value: new THREE.Vector2(imp.bearings, imp.rows) };
@@ -58,14 +83,17 @@ function impostorMaterial(color, normal, imp) {
         varying float vRow;
         varying vec3 vRightV;
         varying vec3 vUpV;
-        vec2 awUv;
-        float awDither(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`)
+        vec2 awUv;`)
       .replace('#include <map_fragment>', `
-        // between two bearings, a dithered dissolve from one to the other
-        float awFrame = awDither(gl_FragCoord.xy) < vFrames.z ? vFrames.y : vFrames.x;
+        // the nearer of the two bearings (a dithered dissolve between them
+        // speckles a distant canopy into noise)
+        float awFrame = vFrames.z < 0.5 ? vFrames.x : vFrames.y;
         awUv = vec2((awFrame + clamp(vCell.x, 0.002, 0.998)) / awGrid.x, 1.0 - (vRow + 1.0 - clamp(vCell.y, 0.002, 0.998)) / awGrid.y);
         vec4 sampledDiffuseColor = texture2D(map, awUv);
         diffuseColor *= sampledDiffuseColor;`)
+      .replace('#include <alphatest_fragment>', alphaK > 0 ? `
+        vec2 awTexel = vCell * vec2(${cw.toFixed(1)}, ${ch.toFixed(1)});
+        ${alphaByMip(alphaK)}` : '#include <alphatest_fragment>')
       .replace('#include <normal_fragment_maps>', `
         vec3 mapN = texture2D(normalMap, awUv).xyz * 2.0 - 1.0;
         // round the flat card a little: a canopy is roughly a dome
@@ -75,7 +103,7 @@ function impostorMaterial(color, normal, imp) {
         vec3 awN = normalize(cross(vRightV, vUpV));
         normal = normalize(mat3(vRightV, vUpV, awN) * mapN);`);
   };
-  mat.customProgramCacheKey = () => `aw-impostor-${imp.bearings}-${imp.rows}`;
+  mat.customProgramCacheKey = () => `aw-impostor-${imp.bearings}-${imp.rows}-${cw}-${ch}-${alphaK}`;
   return mat;
 }
 
@@ -121,9 +149,10 @@ export class Plants {
       const n_ = m.recs.length;
       g.setAttribute('aTurn', new THREE.InstancedBufferAttribute(new Float32Array(n_), 1));
       g.setAttribute('aVariant', new THREE.InstancedBufferAttribute(new Float32Array(n_), 1));
-      const mesh = new THREE.InstancedMesh(g, impostorMaterial(c, n, imp), n_);
+      const mesh = new THREE.InstancedMesh(g, impostorMaterial(c, n, imp, m.def.kind === 'grass' ? 0.25 : 0), n_);
       mesh.count = 0;
       mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
       mesh.name = `${m.def.id}-impostors`;
       this.group.add(mesh);
       m.impostor = mesh;
@@ -151,6 +180,7 @@ export class Plants {
           mat.alphaTest = 0.5;
           mat.side = THREE.DoubleSide;
           mat.alphaToCoverage = this.quality.msaa > 0;
+          if (!mat.userData.awKeys) keepFoliageFull(mat);
         }
         mat.roughness = info.roughness ?? mat.roughness;
         mat.metalness = 0;
@@ -162,7 +192,7 @@ export class Plants {
         const im = new THREE.InstancedMesh(geo, mat, Math.max(1, counts[vi]));
         im.count = 0;
         im.frustumCulled = false;
-        im.castShadow = m.def.kind !== 'grass';
+        im.castShadow = m.def.kind === 'tree' || m.def.kind === 'rock';
         im.receiveShadow = true;
         im.name = `${m.def.id}-v${vi}`;
         this.group.add(im);
@@ -193,8 +223,8 @@ export class Plants {
       const want = [];
       for (const r of m.recs) {
         const d = r.pos.distanceTo(eye);
-        let isNear = d < near;
-        if (kind === 'grass' && isNear) isNear = hash01(r.id) < 1 - THREE.MathUtils.smoothstep(d, near * 0.55, near);
+        // a ragged edge between meshes and cards, so there is no line to see
+        const isNear = d < near * (0.75 + 0.5 * hash01(r.id));
         if (isNear) want.push(r);
         else if (m.impostor) {
           mtx.makeScale(r.s, r.s, r.s).setPosition(r.pos);

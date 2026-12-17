@@ -1,0 +1,106 @@
+"""The web build's own parts that need no Blender and no browser: colour
+helpers, the sky split into sun and the rest, the words under the title,
+the standpoints, and the plant recipes."""
+
+import numpy as np
+import pytest
+
+cv2 = pytest.importorskip("cv2")
+
+from architectworks import web  # noqa: E402
+from architectworks.resolve import resolve  # noqa: E402
+from architectworks.spec import load_spec  # noqa: E402
+from tests.conftest import ROOT  # noqa: E402
+
+HOUSE = ROOT / "projects" / "example-house" / "house.yaml"
+
+
+@pytest.fixture(scope="module")
+def spec():
+    return load_spec(HOUSE)
+
+
+def test_srgb_round_trip():
+    x = np.linspace(0, 1, 101, dtype=np.float32)
+    assert np.allclose(web.linear_to_srgb(web.srgb_to_linear(x)), x, atol=1e-5)
+    assert float(web.srgb_to_linear(0.5)) == pytest.approx(0.2140, abs=1e-3)
+
+
+def test_color_blend_takes_hue_and_keeps_value():
+    grey = np.full((2, 2, 3), 0.5, np.float32)
+    assert web.color_blend(grey, (1.0, 0.0, 0.0), 0.0) is grey
+    red = web.color_blend(grey, (1.0, 0.0, 0.0), 1.0)
+    assert red[0, 0, 0] == pytest.approx(0.5, abs=1e-3)  # value kept
+    assert red[0, 0, 1] == pytest.approx(0.0, abs=1e-3)  # hue and saturation taken
+    half = web.color_blend(grey, (1.0, 0.0, 0.0), 0.5)
+    assert half[0, 0, 1] == pytest.approx(0.25, abs=1e-3)
+
+
+def _sky(tmp_path, sun_el_deg=40.0, sun_bearing_deg=30.0, sun_radiance=5000.0, bg=1.0):
+    """An even sky with one small, very bright sun, as an .hdr file."""
+    H, W = 512, 1024
+    rows = (np.arange(H) + 0.5) / H
+    cols = (np.arange(W) + 0.5) / W
+    el = (0.5 - rows) * np.pi
+    b = (0.5 - cols) * 2 * np.pi
+    E, B = np.meshgrid(el, b, indexing="ij")
+    d = np.stack([np.cos(E) * np.cos(B), np.cos(E) * np.sin(B), np.sin(E)], -1)
+    se, sb = np.radians(sun_el_deg), np.radians(sun_bearing_deg)
+    s = np.array([np.cos(se) * np.cos(sb), np.cos(se) * np.sin(sb), np.sin(se)])
+    ang = np.degrees(np.arccos(np.clip(d @ s, -1, 1)))
+    img = np.full((H, W, 3), bg, np.float32)
+    img[ang < 0.9] = sun_radiance
+    path = tmp_path / "sky.hdr"
+    cv2.imwrite(str(path), img[..., ::-1])
+    d_omega = (2 * np.pi / W) * (np.pi / H) * np.cos(E)
+    return path, s, float(((sun_radiance - bg) * (ang < 0.9) * d_omega).sum())
+
+
+def test_sky_split_finds_and_removes_the_sun(tmp_path):
+    path, sun_dir, sun_E = _sky(tmp_path)
+    out = web.sky_files({"hdr": str(path), "asset": "test"}, 0.0, tmp_path / "out")
+    assert np.dot(out["sun_direction"], sun_dir) > np.cos(np.radians(0.5))
+    assert out["sun_irradiance_rgb"][1] == pytest.approx(sun_E, rel=0.05)
+    env = cv2.imread(str(tmp_path / "out" / "sky_env.hdr"), cv2.IMREAD_ANYDEPTH | cv2.IMREAD_COLOR)
+    assert float(env.max()) < 1.5  # no sun left in the environment light
+    # an even sky of radiance 1 gives pi on a level surface
+    assert out["sky_irradiance_horizontal"] == pytest.approx(np.pi, rel=0.03)
+    assert (tmp_path / "out" / "sky.webp").stat().st_size > 0
+
+
+def test_sky_turned_by_the_rotation(tmp_path):
+    """Turning the photo by 90 degrees moves its sun 90 degrees round +Z."""
+    path, sun_dir, _ = _sky(tmp_path, sun_bearing_deg=30.0)
+    out = web.sky_files({"hdr": str(path)}, 90.0, tmp_path / "out")
+    b = np.degrees(np.arctan2(out["sun_direction"][1], out["sun_direction"][0]))
+    assert abs((b - 30.0 - 90.0 + 180) % 360 - 180) < 1.0 or abs((b - 30.0 + 90.0 + 180) % 360 - 180) < 1.0
+
+
+def test_caption_for_the_invented_site(spec):
+    site = resolve(spec)["site"]  # as the web build reads it
+    line, truth = web.caption(site, {"asset": "sky"}, {"oak": {"impostor": {"bearings": 8}}})
+    assert "20 September, 3:45 pm" in line
+    assert "site invented" in line
+    assert any("photograph" in t for t in truth)
+    assert any("impostors" in t for t in truth)
+    assert web.caption(None, None, {}) == ("", truth[:1])
+
+
+def test_standpoints_outside_then_in_each_room(spec):
+    resolved = resolve(spec)
+    cams = {"site-southwest": {"location": [30, 0, 1.7], "target": [0, 0, 2]}, "site-aerial": {"location": [30, -30, 16], "target": [0, 0, 1]}}
+    views = web.viewpoints(spec, resolved, cams)
+    assert [v["id"] for v in views[:2]] == ["site-southwest", "site-aerial"]
+    assert views[0]["label"] == "South-west lawn" and not views[0]["fly"]
+    assert views[1]["fly"]
+    rooms = [v for v in views if v.get("inside")]
+    assert rooms, "no rooms to stand in"
+    for v in rooms:
+        assert 1.0 < v["position"][2] < 4.0  # eye height over a floor near the datum
+        assert v["target"][0] == pytest.approx(v["position"][0] + 3.0)
+
+
+def test_plant_recipes_cover_every_kind():
+    r = web.plant_recipes()
+    assert set(r) >= {"tree", "shrub", "rock", "grass"}
+    assert all(isinstance(v, int) for v in r.values())

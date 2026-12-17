@@ -2,17 +2,32 @@
 // walk or orbit. See world.js (house, ground, sky), plants.js and walk.js.
 
 import * as THREE from 'three';
-import { Fetcher, fromBlender, loadSky, makeSun, makeMaterials, addMacroVariation, loadHouse, Terrain } from './world.js';
+import { Fetcher, fromBlender, loadSky, makeSun, makeMaterials, addMacroVariation, loadHouse, Terrain, roofMap, addIndoor } from './world.js';
 import { Plants } from './plants.js';
 import { Mover } from './walk.js';
 
 const $ = (id) => document.getElementById(id);
 const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 
+// treeNear, grassNear, shrubNear: how far off (m) a plant is still a mesh;
+// past that a tree or a tuft of grass is a card, and a shrub is not drawn
 const QUALITY = {
-  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 80, grassNear: 42, shrubNear: 400 },
-  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 35, grassNear: 22, shrubNear: 160 },
+  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 40, grassNear: 7, shrubNear: 400 },
+  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 24, grassNear: 4.5, shrubNear: 160 },
 };
+
+// Blender's AgX with its "Medium High Contrast" look: three.js has AgX but
+// none of the looks, so the look (more contrast about middle grey, in AgX's
+// log space, before the curve) goes into the custom tone-mapping slot.
+const AGX_LOOK_CONTRAST = 1.2;
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  THREE.ShaderChunk.tonemapping_pars_fragment
+    .match(/vec3 AgXToneMapping\( vec3 color \) \{[\s\S]*?\n\}/)[0]
+    .replace('vec3 AgXToneMapping(', 'vec3 CustomToneMapping(')
+    .replace('color = agxDefaultContrastApprox( color );', `color = clamp( ( color - 0.6060606 ) * ${AGX_LOOK_CONTRAST.toFixed(3)} + 0.6060606, 0.0, 1.0 );
+	color = agxDefaultContrastApprox( color );`),
+);
 
 function savedQuality() {
   try { return localStorage.getItem('aw-quality'); } catch { return null; }
@@ -55,11 +70,11 @@ async function main() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(q.pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
-  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMapping = THREE.CustomToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   $('view').append(renderer.domElement);
   q.anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
 
@@ -107,8 +122,8 @@ async function main() {
     const mat = m.material;
     if (!mat.userData.glass || glassAlt.has(mat)) continue;
     const alt = q.glass
-      ? new THREE.MeshPhysicalMaterial({ color: mat.color, roughness: mat.roughness, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, name: mat.name })
-      : new THREE.MeshPhysicalMaterial({ color: mat.color, roughness: mat.roughness, metalness: 0, transmission: 1, ior: mat.ior, thickness: 0.012, name: mat.name });
+      ? new THREE.MeshPhysicalMaterial({ color: mat.color, roughness: mat.roughness, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, ior: mat.ior, specularColor: mat.specularColor, name: mat.name })
+      : new THREE.MeshPhysicalMaterial({ color: mat.color, roughness: mat.roughness, metalness: 0, transmission: 1, ior: mat.ior, thickness: 0.012, specularColor: mat.specularColor, name: mat.name });
     alt.userData.glass = true;
     glassAlt.set(mat, alt);
     glassAlt.set(alt, mat);
@@ -126,6 +141,18 @@ async function main() {
     },
   });
   const pickables = [...house.meshes, ...(ground ? [ground] : [])];
+
+  // indoors, the roofs keep most of the sky's light out (the Mover has
+  // indexed the house for ray casts by now, which this uses)
+  const t0 = performance.now();
+  const roof = roofMap(solids);
+  const dimmed = new Set();
+  for (const m of [...solids, ...(ground ? [ground] : [])]) {
+    if (dimmed.has(m.material)) continue;
+    dimmed.add(m.material);
+    addIndoor(m.material, roof);
+  }
+  console.info(`roof map: ${(performance.now() - t0).toFixed(0)} ms`);
   const ray = new THREE.Raycaster();
   ray.firstHitOnly = true;
   const ndc = new THREE.Vector2();
@@ -290,11 +317,13 @@ async function main() {
   go(start >= 0 ? start : 0, true);
   plants.update(camera.position, f, true);
 
-  const clock = new THREE.Clock();
+  const timer = new THREE.Timer();
+  timer.connect(document);
   const focus = new THREE.Vector3();
   const fwd = new THREE.Vector3();
   function frame() {
-    const dt = clock.getDelta();
+    timer.update();
+    const dt = Math.min(0.1, timer.getDelta());
     mover.update(dt);
     plants.update(camera.position, f);
     // the sun's shadow covers the ground round where you are looking

@@ -20,8 +20,8 @@ viewer and compressing the glTF files (web/package.json).
 
 from __future__ import annotations
 
+import ast
 import colorsys
-import hashlib
 import json
 import os
 import shutil
@@ -159,6 +159,11 @@ def sky_files(sky: dict, rotation_deg: float, dest: Path) -> dict:
     sun_px = (ang < 2.5) & (patch @ np.array([0.2126, 0.7152, 0.0722], np.float32) > 3 * float(bg @ np.array([0.2126, 0.7152, 0.0722])))
     dw = np.broadcast_to(d_omega[rr][:, None], ang.shape)
     sun_E = ((patch - bg) * sun_px[..., None] * dw[..., None]).sum((0, 1))
+    # the sun's direction: the middle of its light, not its brightest pixel
+    w = ((patch - bg) @ np.array([0.2126, 0.7152, 0.0722], np.float32)) * sun_px * dw
+    if w.sum() > 0:
+        c = (dirs * w[..., None]).sum((0, 1))
+        sun_dir = c / np.linalg.norm(c)
     env = img.copy()
     sub = env[np.ix_(rr, cc)]
     sub[sun_px] = bg
@@ -188,10 +193,6 @@ def sky_files(sky: dict, rotation_deg: float, dest: Path) -> dict:
 # ---- plants ----------------------------------------------------------------------
 
 
-def _sha1(path: Path) -> str:
-    return hashlib.sha1(path.read_bytes()).hexdigest()
-
-
 def python_for_blender() -> list[str]:
     import importlib.util
 
@@ -203,20 +204,30 @@ def python_for_blender() -> list[str]:
     return [blender, "--background", "--factory-startup", "--python"]
 
 
+def plant_recipes() -> dict:
+    """webplants.RECIPE, read without importing it (it needs bpy): a number
+    per kind of plant, bumped when what the script makes for it changes."""
+    for node_ in ast.parse(WEBPLANTS.read_text(encoding="utf-8")).body:
+        if isinstance(node_, ast.Assign) and any(getattr(t, "id", None) == "RECIPE" for t in node_.targets):
+            return ast.literal_eval(node_.value)
+    return {}
+
+
 def plant_files(planting: list[dict], models: dict, dest: Path, cache: Path, log=print) -> dict:
     """The site's plant models, light enough for a browser; made once per
     model (and per version of the script) into ``cache``."""
     out = {}
-    stamp_src = _sha1(WEBPLANTS)
+    recipes = plant_recipes()
     for p in planting:
         mid = p["polyhaven"]
         if mid in out or mid not in models:
             continue
         controls = p.get("controls") or {}
         cdir = cache / mid
-        stamp = {"script": stamp_src, "controls": controls, "blend": Path(models[mid]).name}
+        made = json.loads((cdir / f"{mid}.json").read_text()) if (cdir / f"{mid}.json").exists() else {}
+        stamp = {"recipe": recipes.get(made.get("kind")), "controls": controls, "blend": Path(models[mid]).name}
         stamp_path = cdir / "stamp.json"
-        if not (stamp_path.exists() and json.loads(stamp_path.read_text()) == stamp and (cdir / f"{mid}.json").exists()):
+        if not (made and stamp_path.exists() and json.loads(stamp_path.read_text()) == stamp):
             log(f"  web: slimming {mid} for the browser")
             cdir.mkdir(parents=True, exist_ok=True)
             cmd = python_for_blender()
@@ -229,6 +240,8 @@ def plant_files(planting: list[dict], models: dict, dest: Path, cache: Path, log
             if proc.returncode != 0 or not (cdir / f"{mid}.json").exists():
                 log(proc.stdout[-2000:] + proc.stderr[-2000:])
                 raise SystemExit(f"could not make the web copy of {mid}")
+            made = json.loads((cdir / f"{mid}.json").read_text())
+            stamp["recipe"] = recipes.get(made.get("kind"))
             stamp_path.write_text(json.dumps(stamp))
         meta = json.loads((cdir / f"{mid}.json").read_text())
         (dest / "plants").mkdir(parents=True, exist_ok=True)

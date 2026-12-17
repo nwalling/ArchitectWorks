@@ -13,12 +13,14 @@ photographs, and writes
 
     OUT_DIR/ID.glb            one node per variant, each at the origin
     OUT_DIR/ID.json           what was chosen, sizes, which materials are foliage
-    OUT_DIR/ID_imp.webp       trees only: the tree seen from eight sides
+    OUT_DIR/ID_imp.webp       trees and grass: each variant seen from several sides
     OUT_DIR/ID_imp_n.webp     ...and which way its surfaces face there
 
-The two impostor sheets let the explorer draw a distant tree as one card
-that still lights correctly: colour (with the canopy's own shade baked in)
-and camera-space normals, rendered with Cycles from eight bearings.
+The two impostor sheets let the explorer draw a distant tree, or any tuft
+of grass beyond the first few metres, as one card that still lights
+correctly: colour (with the plant's own shade baked in) and camera-space
+normals, rendered with Cycles from eight bearings for a tree and four for
+a tuft of grass.
 """
 
 from __future__ import annotations
@@ -37,11 +39,16 @@ from mathutils import Matrix, Vector
 
 VERSION = 1
 
-# triangles per variant, by kind
-BUDGET = {"tree": 60_000, "shrub": 3_000, "rock": 4_000, "grass": 220}
+# Bump a kind's number when what this makes for that kind changes: the web
+# build remakes only the models of that kind (trees take a while).
+RECIPE = {"tree": 1, "shrub": 1, "rock": 1, "grass": 2}
+
+# triangles per variant, by kind. Grass is drawn as a mesh only in the few
+# metres round the camera, so it can keep the model's finest level.
+BUDGET = {"tree": 60_000, "shrub": 3_000, "rock": 4_000, "grass": 2_400}
 TEXTURE_PX = {"tree": 1024, "shrub": 1024, "rock": 1024, "grass": 512}
-IMPOSTOR_BEARINGS = 8
-IMPOSTOR_PX = 256  # cell height
+# impostors: bearings, cell height in pixels, ambient-occlusion reach (m)
+IMPOSTOR = {"tree": (8, 256, 0.6), "grass": (4, 128, 0.08)}
 
 
 def log(msg: str) -> None:
@@ -161,7 +168,7 @@ def web_material(mat, kind: str, controls: dict, tmp: str) -> tuple[object, dict
 # ---- impostors ----------------------------------------------------------------
 
 
-def bake_material(src, base_img, pass_: str):
+def bake_material(src, base_img, pass_: str, ao_m: float = 0.6):
     """Emission-only stand-ins for the impostor renders: the colour (darkened
     by ambient occlusion inside the canopy) or the camera-space normal, cut
     out by the foliage mask."""
@@ -179,7 +186,7 @@ def bake_material(src, base_img, pass_: str):
         tex.image = base_img
     if pass_ == "color":
         ao = nodes.new("ShaderNodeAmbientOcclusion")
-        ao.inputs["Distance"].default_value = 0.6
+        ao.inputs["Distance"].default_value = ao_m
         shade = nodes.new("ShaderNodeMapRange")
         shade.inputs["To Min"].default_value = 0.35
         link(ao.outputs["AO"], shade.inputs["Value"])
@@ -286,7 +293,7 @@ def save_webp(rgba: np.ndarray, path: str, quality: int = 90) -> None:
     bpy.data.images.remove(img)
 
 
-def render_impostors(variants: list, mats: dict, out_base: str, tmp: str) -> dict:
+def render_impostors(variants: list, mats: dict, out_base: str, tmp: str, bearings: int = 8, cell_px: int = 256) -> dict:
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 24
@@ -299,7 +306,7 @@ def render_impostors(variants: list, mats: dict, out_base: str, tmp: str) -> dic
         scene.world = bpy.data.worlds.new("impostor")
     w_m = 2.0 * max(v["radius"] for v in variants) * 1.02
     h_m = max(v["height"] for v in variants) * 1.02
-    cell_h = IMPOSTOR_PX
+    cell_h = cell_px
     cell_w = max(16, int(round(cell_h * w_m / h_m / 4)) * 4)
     scene.render.resolution_x, scene.render.resolution_y = cell_w, cell_h
     scene.render.resolution_percentage = 100
@@ -310,7 +317,7 @@ def render_impostors(variants: list, mats: dict, out_base: str, tmp: str) -> dic
     cam.data.clip_start, cam.data.clip_end = 0.01, 4 * (w_m + h_m)
     scene.collection.objects.link(cam)
     scene.camera = cam
-    sheets = {p: np.zeros((cell_h * len(variants), cell_w * IMPOSTOR_BEARINGS, 4), np.float32) for p in ("color", "normal")}
+    sheets = {p: np.zeros((cell_h * len(variants), cell_w * bearings, 4), np.float32) for p in ("color", "normal")}
     for vi, v in enumerate(variants):
         ob = v["object"]
         others = [x["object"] for x in variants if x["object"] is not ob]
@@ -321,9 +328,9 @@ def render_impostors(variants: list, mats: dict, out_base: str, tmp: str) -> dic
         for pass_ in ("color", "normal"):
             for s, m in zip(ob.material_slots, originals):
                 s.material = mats[m.name][pass_] if m is not None and m.name in mats else s.material
-            for k in range(IMPOSTOR_BEARINGS):
-                # bearing k looks at the tree from angle k * 45 degrees round +Z
-                a = 2 * math.pi * k / IMPOSTOR_BEARINGS
+            for k in range(bearings):
+                # bearing k looks at the plant from angle k * 360 / bearings degrees round +Z
+                a = 2 * math.pi * k / bearings
                 d = 2 * (w_m + h_m)
                 cam.location = (math.cos(a) * d, math.sin(a) * d, h_m / 2)
                 cam.rotation_euler = (Vector((0, 0, h_m / 2)) - cam.location).to_track_quat("-Z", "Y").to_euler()
@@ -345,7 +352,7 @@ def render_impostors(variants: list, mats: dict, out_base: str, tmp: str) -> dic
     nrm[..., :3] = np.where(alpha[..., None] > 0, nrm[..., :3], (0.5, 0.5, 1.0))
     save_webp(dilate(color), out_base + "_imp.webp")
     save_webp(dilate(np.clip(nrm, 0, 1)), out_base + "_imp_n.webp")
-    return {"color": os.path.basename(out_base) + "_imp.webp", "normal": os.path.basename(out_base) + "_imp_n.webp", "bearings": IMPOSTOR_BEARINGS, "cell_px": [cell_w, cell_h], "size_m": [round(w_m, 3), round(h_m, 3)], "rows": len(variants)}
+    return {"color": os.path.basename(out_base) + "_imp.webp", "normal": os.path.basename(out_base) + "_imp_n.webp", "bearings": bearings, "cell_px": [cell_w, cell_h], "size_m": [round(w_m, 3), round(h_m, 3)], "rows": len(variants)}
 
 
 # ---- main -----------------------------------------------------------------------
@@ -463,13 +470,15 @@ def main(argv: list[str]) -> int:
         export_vertex_color="NONE",
     )
     impostor = None
-    if kind == "tree":
+    if kind in IMPOSTOR:
+        bearings, cell_px, ao_m = IMPOSTOR[kind]
         for name, m in web_mats.items():
-            bake[name] = {p: bake_material(m, info[name]["_base"], p) for p in ("color", "normal")}
-        impostor = render_impostors(variants, bake, out_base, tmp)
+            bake[name] = {p: bake_material(m, info[name]["_base"], p, ao_m) for p in ("color", "normal")}
+        impostor = render_impostors(variants, bake, out_base, tmp, bearings, cell_px)
     meta = {
         "id": mid,
         "version": VERSION,
+        "recipe": RECIPE[kind],
         "kind": kind,
         "level": chosen,
         "glb": os.path.basename(out_base) + ".glb",
