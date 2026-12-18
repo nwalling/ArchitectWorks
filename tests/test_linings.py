@@ -43,7 +43,7 @@ def test_the_hearth_is_not_plastered(resolved):
 
 
 def test_roof_undersides_are_redwood_decking(resolved):
-    for name, top in (("SM_EH_PavCenter_RoofConical", "M_ShingleComposition"), ("SM_EH_RoofHallN", "M_RoofBuiltUp")):
+    for name, top in (("SM_EH_PavCenter_RoofConical", "M_ShingleComposition"), ("SM_EH_RoofHallN", "M_LivingRoof")):
         c = comp(resolved, name)
         assert c["material_slots"] == [top, "M_RedwoodDeck"]
         m = g.Mesh([tuple(v) for v in c["mesh"]["verts"]], [tuple(f) for f in c["mesh"]["faces"]], c["mesh"]["face_mat"])
