@@ -116,7 +116,7 @@ async function main() {
   if (terrain) {
     const gm = mats.M_GroundGrass ? mats.M_GroundGrass : new THREE.MeshStandardMaterial({ color: 0x9c8a55, roughness: 1 });
     if (gm.userData.macro) addMacroVariation(gm);
-    if (S.ground) await addGroundPhoto(gm, S.ground, f, q);
+    if (S.ground) await addGroundPhoto(gm, S.ground, f, q, S.ground.beds ? mats[S.ground.beds.material] : null);
     ground = terrain.mesh(gm);
     scene.add(ground);
   }

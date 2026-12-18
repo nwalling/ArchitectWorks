@@ -183,12 +183,13 @@ def shingles(mat: bpy.types.Material, rgb: tuple[float, float, float]) -> None:
     bsdf.inputs["Roughness"].default_value = 0.85
 
 
-def textured(mat: bpy.types.Material, tex: dict, rgb: tuple[float, float, float]) -> None:
+def textured(mat: bpy.types.Material, tex: dict, rgb: tuple[float, float, float], bsdf=None) -> None:
     """Photographic texture set (colour, normal, roughness) at real-world
-    scale: the meshes' UVs are in metres, one repeat is ``tile_m``."""
+    scale: the meshes' UVs are in metres, one repeat is ``tile_m``. Into
+    ``bsdf``, by default the material's own."""
     nt = mat.node_tree
     nodes, links = nt.nodes, nt.links
-    bsdf = nodes.get("Principled BSDF")
+    bsdf = bsdf or nodes.get("Principled BSDF")
     tc = nodes.new("ShaderNodeTexCoord")
     mapping = nodes.new("ShaderNodeMapping")
     k = 1.0 / tex["tile_m"]
@@ -1058,7 +1059,7 @@ def main(argv: list[str]) -> int:
             if name in SITE_SHOTS and SITE_SHOTS[name][2] >= 5.0:
                 tgt, half = loc + (tgt - loc).normalized() * 6.0, 0.0
             views.append(((loc.x, loc.y), (tgt.x, tgt.y), half))
-        report["site"] = landscape.build_site(resolved["site"], assets, mats, log, views=views)
+        report["site"] = landscape.build_site(resolved["site"], assets, mats, log, views=views, texture=textured)
         report["site"]["interior_lights"] = interior_lights(resolved)
         sky = (assets or {}).get("sky") or {}
         # aerial perspective is in the ground's and sea's shaders when the sky

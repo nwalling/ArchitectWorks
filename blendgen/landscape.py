@@ -142,10 +142,21 @@ class RealTerrain(Terrain):
         if len(bare) >= 3:
             ring = [list(map(float, q)) for q in bare] + [list(map(float, bare[0]))]
             self.G.lay_bare(lambda X, Y: _seg_distance(X, Y, [ring]))
+        beds = site["terrain"].get("beds")
+        if beds:
+            self.G.lay_beds(lambda X, Y: _seg_distance(X, Y, site["outline"]), beds["out_m"])
 
     def bare(self, X, Y):
         """Points on the bare pad, where nothing is planted."""
         return self.G.bare_inside(X, Y)
+
+    @property
+    def has_beds(self) -> bool:
+        return self.G.beds is not None
+
+    def in_beds(self, X, Y):
+        """Points in the gravel beds, where the garden grows."""
+        return self.G.in_beds(X, Y)
 
     def survey(self, X, Y):
         """Survey heights, relative to the datum, with the sea floor pushed
@@ -198,7 +209,34 @@ def ground_textures(T: RealTerrain, folder: str) -> dict:
         realsite.write_texture(Path(near), graded)
         M = realsite.colour_fit(taken[::4, ::4], graded[::4, ::4])
         realsite.write_texture(Path(far), realsite.apply_colour(M, T.G.raster("photo_far", far_box, 6.0)))
-    return {"near": {"file": near, "box": [float(v) for v in near_box]}, "far": {"file": far, "box": [float(v) for v in far_box]}}
+    out = {"near": {"file": near, "box": [float(v) for v in near_box]}, "far": {"file": far, "box": [float(v) for v in far_box]}}
+    if T.has_beds:
+        out["beds"] = beds_texture(T, folder)
+    return out
+
+
+BEDS_PX = 0.08  # m a pixel of the beds' mask
+
+
+def beds_texture(T: RealTerrain, folder: str) -> dict:
+    """Where the gravel beds are, as a grey image over a box round them
+    (white in a bed, black outside, BEDS_PX a pixel); made once per layout."""
+    from pathlib import Path
+
+    from architectworks import realsite
+
+    s = T.site
+    reach = s["terrain"]["beds"]["out_m"] + 3.0  # past the edge's widest wander
+    ring = np.concatenate([np.asarray(r, float) for r in s["outline"]])
+    x0, y0 = ring[:, 0].min() - reach, ring[:, 1].min() - reach
+    nx, ny = (int(math.ceil((ring[:, k].max() + reach - v) / BEDS_PX)) for k, v in ((0, x0), (1, y0)))
+    box = (x0, y0, x0 + nx * BEDS_PX, y0 + ny * BEDS_PX)
+    key = json.dumps([s["outline"], s["terrain"]["beds"]["out_m"], s["terrain"].get("bare") or [], BEDS_PX, 1])
+    path = os.path.join(folder, f"ground_beds_{zlib.crc32(key.encode()):08x}.png")
+    if not os.path.exists(path):
+        m = T.G.beds_cover(*T.G.grid(box, BEDS_PX))
+        realsite.write_texture(Path(path), np.repeat(m[..., None], 3, -1))
+    return {"file": path, "box": [float(v) for v in box]}
 
 
 def ground_from_photo(mat, tex: dict, detail_lum: float) -> None:
@@ -245,6 +283,42 @@ def ground_from_photo(mat, tex: dict, detail_lum: float) -> None:
         links.new(ratio.outputs["Result"], mul.inputs["B"])
         colour = mul.outputs["Result"]
     links.new(colour, bsdf.inputs["Base Color"])
+
+
+def ground_beds(mat, tex: dict, gravel: dict, rgb, texture) -> None:
+    """The gravel of the beds laid into the ground material: a second
+    surface, textured as the gravel's own material is (``texture``:
+    build.textured), mixed in by the beds' mask (beds_texture)."""
+    nt = mat.node_tree
+    nodes, links = nt.nodes, nt.links
+    out = next((n for n in nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None) or nodes.get("Material Output")
+    surf = next((l for l in links if l.to_node == out and l.to_socket.name == "Surface"), None)
+    if out is None or surf is None:
+        return
+    stone = nodes.new("ShaderNodeBsdfPrincipled")
+    stone.name = "Gravel BSDF"
+    stone.inputs["Base Color"].default_value = (*rgb, 1.0)
+    stone.inputs["Roughness"].default_value = 0.85
+    if "Specular IOR Level" in stone.inputs:
+        stone.inputs["Specular IOR Level"].default_value = 0.35
+    texture(mat, gravel, rgb, bsdf=stone)
+    uv = nodes.new("ShaderNodeUVMap")
+    uv.uv_map = "Site_beds"
+    im = nodes.new("ShaderNodeTexImage")
+    im.image = bpy.data.images.load(tex["file"], check_existing=True)
+    im.image.colorspace_settings.name = "Non-Color"
+    im.extension = "EXTEND"
+    im.interpolation = "Linear"
+    links.new(uv.outputs["UV"], im.inputs["Vector"])
+    sep = nodes.new("ShaderNodeSeparateColor")
+    links.new(im.outputs["Color"], sep.inputs["Color"])
+    mix = nodes.new("ShaderNodeMixShader")
+    src = surf.from_socket
+    links.remove(surf)
+    links.new(sep.outputs["Red"], mix.inputs["Fac"])
+    links.new(src, mix.inputs[1])
+    links.new(stone.outputs["BSDF"], mix.inputs[2])
+    links.new(mix.outputs["Shader"], out.inputs["Surface"])
 
 
 HAZE = 1.5e-4  # extinction per metre: about 26 km visibility, a clear day on the coast
@@ -450,51 +524,131 @@ def in_sector(T: Terrain, px, py, b0: float, b1: float) -> np.ndarray:
     return (bearing - b0) % 360.0 <= (b1 - b0) % 360.0
 
 
+class Garden:
+    """What the garden plantings share as each is laid: the drifts already
+    placed (middle and half-width), so a new drift goes where the others
+    are not, and every plant already placed with its reach, so no two
+    plants of any kind grow into each other."""
+
+    CELL = 1.0  # m; twice the largest REACH
+
+    def __init__(self) -> None:
+        self.mids = np.zeros((0, 3))
+        self.cells: dict = {}
+
+    @staticmethod
+    def reach(spacing: float) -> float:
+        """How far a plant spreads, as far as its neighbours of other kinds
+        go: half its own spacing, up to half a metre (a yucca's spacing is
+        about yuccas being few, not big)."""
+        return min(0.5 * spacing, 0.5)
+
+    def clear(self, q, r: float) -> bool:
+        ci, cj = int(q[0] // self.CELL), int(q[1] // self.CELL)
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for ox, oy, orr in self.cells.get((ci + di, cj + dj), ()):
+                    if math.hypot(ox - q[0], oy - q[1]) < r + orr:
+                        return False
+        return True
+
+    def add(self, q, r: float) -> None:
+        self.cells.setdefault((int(q[0] // self.CELL), int(q[1] // self.CELL)), []).append((float(q[0]), float(q[1]), r))
+
+
+def _in_band(T: Terrain, plant: dict, p: np.ndarray):
+    """Which of the points ``p`` the planting's band allows (near to far
+    from the outline, its bearing, bare pad and beds, its cover), and their
+    distance from the outline."""
+    d = _seg_distance(p[:, 0], p[:, 1], T.site["outline"])
+    ok = (d >= plant["near_m"]) & (d <= plant["far_m"])
+    if plant.get("bearing"):
+        ok &= in_sector(T, p[:, 0], p[:, 1], *plant["bearing"])
+    if hasattr(T, "bare") and not plant.get("garden"):
+        ok &= ~T.bare(p[:, 0], p[:, 1])
+    if plant.get("garden") and getattr(T, "has_beds", False):
+        ok &= T.in_beds(p[:, 0], p[:, 1])
+    if isinstance(T, RealTerrain) and ok.any():
+        from architectworks.realsite import COVER
+
+        c = T.cover(p[ok, 0], p[ok, 1])
+        on = plant.get("cover", "any")
+        ok[ok] = (c != COVER.index("water")) if on == "any" else (c == COVER.index(on))
+    return ok, d
+
+
+def _drifts(T: Terrain, plant: dict, k: int, rng, garden: Garden | None) -> np.ndarray:
+    """``k`` drifts for a planting: (x, y, half-width, aspect, angle) each.
+    Each middle is the best of a dozen places in the band, the one farthest
+    from the drifts already laid (a garden's of every kind), so the drifts
+    spread over the beds with open gravel between them."""
+    R = plant["far_m"] + T.R0
+    half = 0.5 * plant["drift_m"]
+    cand = np.zeros((0, 2))
+    for _ in range(8):
+        c = np.stack([T.cx + rng.uniform(-R, R, k * 60), T.cy + rng.uniform(-R, R, k * 60)], 1)
+        cand = np.vstack([cand, c[_in_band(T, plant, c)[0]]])
+        if len(cand) >= k * 12:
+            break
+    if len(cand) == 0:
+        return np.zeros((0, 5))
+    placed = garden.mids if garden is not None else np.zeros((0, 3))
+    out = []
+    for _ in range(k):
+        pick = cand[rng.integers(0, len(cand), 12)]
+        if len(placed):
+            gap = np.hypot(pick[:, None, 0] - placed[None, :, 0], pick[:, None, 1] - placed[None, :, 1]) - placed[None, :, 2] - half
+            q = pick[int(np.argmax(gap.min(1)))]
+        else:
+            q = pick[0]
+        placed = np.vstack([placed, [q[0], q[1], half]])
+        out.append([q[0], q[1], half, rng.uniform(1.0, 1.8), rng.uniform(0, math.pi)])
+    if garden is not None:
+        garden.mids = placed
+    return np.asarray(out)
+
+
 def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
     """Points (x, y) between ``near`` and ``far`` from the outline, at least
     ``spacing`` apart; returns as many as fit, up to ``count``. Spaced
     plants (trees, shrubs, rocks) keep out of the ``views`` (see in_view)
     unless they are ``low``; ground cover, which has no spacing, does not,
     but thins out toward the far edge of its band. Nothing grows on the
-    bare pad but a ``garden``; with ``drift_m`` the plants gather in drifts
-    about that wide, a few to a dozen in each."""
+    bare pad but a ``garden``, and with gravel beds (terrain.beds) a garden
+    grows only in them, each plant clear of the others of every kind. With
+    ``drift_m`` the plants gather in drifts about that wide, filled as a
+    garden fills them, a gap between one drift and the next."""
     rng = np.random.default_rng(seed)
     R = plant["far_m"] + T.R0
     want, sp = plant["count"], plant["spacing_m"]
     drift = plant.get("drift_m", 0.0)
+    garden = None
+    if plant.get("garden"):
+        garden = getattr(T, "garden", None)
+        if garden is None:
+            garden = T.garden = Garden()
+    reach = Garden.reach(sp)
     if drift > 0:
-        # a drift holds about a third of the plants that would fit in it
-        # shoulder to shoulder, so it reads as a drift and not a lawn
-        per = float(np.clip(0.35 * (drift / sp) ** 2, 4, 40)) if sp > 0 else 12.0
-        k = max(1, round(want / per))
-        # the drifts' middles: anywhere in the band (the band's own rules
-        # below then trim the plants round them)
-        mids = np.stack([T.cx + rng.uniform(-R, R, k * 30), T.cy + rng.uniform(-R, R, k * 30)], 1)
-        dm = _seg_distance(mids[:, 0], mids[:, 1], T.site["outline"])
-        mids = mids[(dm >= plant["near_m"]) & (dm <= plant["far_m"])][:k]
+        # a drift holds a bit under half of the plants that would fit in it
+        # shoulder to shoulder: full enough to read as a planted drift, open
+        # enough to see the gravel between
+        per = float(np.clip(0.45 * (drift / sp) ** 2, 4, 60)) if sp > 0 else 12.0
+        mids = _drifts(T, plant, max(1, round(want / per)), rng, garden)
         if len(mids) == 0:
             return np.zeros((0, 2))
     out = np.zeros((0, 2))
     for _ in range(40):
         n = max(64, (want - len(out)) * 6)
         if drift > 0:
-            p = mids[rng.integers(0, len(mids), n)] + rng.normal(0, drift / 4.0, (n, 2))
+            # evenly through an ellipse round each middle, at its own turn
+            m = mids[rng.integers(0, len(mids), n)]
+            r, a = np.sqrt(rng.uniform(0, 1, n)), rng.uniform(0, 2 * math.pi, n)
+            u, v = m[:, 2] * np.sqrt(m[:, 3]) * r * np.cos(a), m[:, 2] / np.sqrt(m[:, 3]) * r * np.sin(a)
+            p = np.stack([m[:, 0] + u * np.cos(m[:, 4]) - v * np.sin(m[:, 4]), m[:, 1] + u * np.sin(m[:, 4]) + v * np.cos(m[:, 4])], 1)
         else:
             p = np.stack([T.cx + rng.uniform(-R, R, n), T.cy + rng.uniform(-R, R, n)], 1)
-        d = _seg_distance(p[:, 0], p[:, 1], T.site["outline"])
-        band = (d >= plant["near_m"]) & (d <= plant["far_m"])
-        if plant.get("bearing"):
-            band &= in_sector(T, p[:, 0], p[:, 1], *plant["bearing"])
-        if hasattr(T, "bare") and not plant.get("garden"):
-            band &= ~T.bare(p[:, 0], p[:, 1])
-        p, d = p[band], d[band]
-        if isinstance(T, RealTerrain) and len(p):
-            from architectworks.realsite import COVER
-
-            c = T.cover(p[:, 0], p[:, 1])
-            on = plant.get("cover", "any")
-            ok = (c != COVER.index("water")) if on == "any" else (c == COVER.index(on))
-            p, d = p[ok], d[ok]
+        ok, d = _in_band(T, plant, p)
+        p, d = p[ok], d[ok]
         if sp <= 0:
             # ground cover thins out over the outer part of its band rather
             # than stopping along a line
@@ -526,9 +680,14 @@ def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
                     break
                 ci, cj = int(q[0] // sp), int(q[1] // sp)
                 near = [o for di in (-1, 0, 1) for dj in (-1, 0, 1) for o in cells.get((ci + di, cj + dj), ())]
-                if not near or min(math.hypot(o[0] - q[0], o[1] - q[1]) for o in near) >= sp:
-                    keep.append(q)
-                    cells.setdefault((ci, cj), []).append(q)
+                if near and min(math.hypot(o[0] - q[0], o[1] - q[1]) for o in near) < sp:
+                    continue
+                if garden is not None:
+                    if not garden.clear(q, reach):
+                        continue
+                    garden.add(q, reach)
+                keep.append(q)
+                cells.setdefault((ci, cj), []).append(q)
             out = np.vstack([out, np.asarray(keep).reshape(-1, 2)])
         else:
             out = np.vstack([out, p[: want - len(out)]])
@@ -787,7 +946,7 @@ def set_sky(site: dict, sky: dict | None = None, strength: float = 0.12):
     return {"kind": "physical sky"}
 
 
-def build_site(site: dict, assets: dict | None, materials: dict, log, views=None) -> dict:
+def build_site(site: dict, assets: dict | None, materials: dict, log, views=None, texture=None) -> dict:
     scene = bpy.context.scene
     coll = bpy.data.collections.new(SITE)
     scene.collection.children.link(coll)
@@ -801,6 +960,13 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
     if real and ground is not None:
         detail = ((assets or {}).get("materials", {}).get(site["terrain"]["ground"]) or {}).get("maps", {}).get("diff")
         ground_from_photo(ground, T.textures, mean_luminance(detail) if detail else 0.2)
+        beds = site["terrain"].get("beds")
+        gravel = ((assets or {}).get("materials", {}) or {}).get(beds["ground"]) if beds else None
+        if beds and "beds" in T.textures and gravel and texture is not None:
+            g = materials.get(beds["ground"])
+            ground_beds(ground, T.textures["beds"], gravel, tuple(g.diffuse_color[:3]) if g else (0.4, 0.35, 0.28), texture)
+        elif beds:
+            log("site: the beds' gravel is not fetched (aw assets); the beds are bare ground")
     counts = {}
     models = (assets or {}).get("models", {})
     for k, p in enumerate(site["planting"]):

@@ -538,3 +538,50 @@ def test_preview_cameras_hide_the_plants_in_their_line_of_sight(house, landscape
     assert n > 0 and after[0] == before[0] - n and after[1] == before[1]
     landscape.hide_in_view()
     assert (shown(trees), shown(cover)) == before
+
+
+def test_gravel_beds_round_the_house_on_the_pad(tmp_path):
+    """terrain.beds: gravel out to about ``out`` from the building, its edge
+    wandering, kept a little inside the bare pad; nothing wild grows in it."""
+    from architectworks import realsite
+
+    lat, lon, n = 36.0, -121.0, 100
+    m_lat, m_lon = realsite.metres_per_degree(lat)
+    ext = [lon - 100 / m_lon, lat - 100 / m_lat, lon + 100 / m_lon, lat + 100 / m_lat]
+    import cv2
+
+    cv2.imwrite(str(tmp_path / "p.png"), np.full((n, n, 3), (60, 80, 80), np.uint8))  # scrub
+    cv2.imwrite(str(tmp_path / "i.png"), np.full((n, n, 3), (70, 70, 140), np.uint8))
+    cv2.imwrite(str(tmp_path / "d.tif"), np.full((n, n), 100.0, np.float32))
+    L = lambda f, kind: {"file": f, "extent": ext, "size": [n, n], "kind": kind}  # noqa: E731
+    meta = {"lat": lat, "lon": lon, "layers": {"dem_near": L("d.tif", "dem"), "dem_far": L("d.tif", "dem"), "photo_near": L("p.png", "NaturalColor"), "infrared_near": L("i.png", "FalseColorComposite")}}
+    g = realsite.Ground(meta, tmp_path, (0.0, 0.0), 0.0)
+    X, Y = np.meshgrid(np.linspace(-60, 60, 241), np.linspace(-60, 60, 241))
+    house = np.hypot(X, Y) - 5.0  # a round house 10 m across
+    assert not g.in_beds(X, Y).any() and (g.beds_cover(X, Y) == 0).all()
+    g.lay_beds(lambda X, Y: np.hypot(X, Y) - 5.0, 8.0)
+    beds = g.in_beds(X, Y)
+    assert beds[(house > 0.5) & (house < 6.0)].all() and not beds[house > 10.0].any()
+    edge = beds[(house > 7.0) & (house < 9.0)]
+    assert 0.1 < edge.mean() < 0.9  # the edge wanders
+    assert (g.cover(X, Y)[beds] == realsite.COVER.index("bare")).all()
+    m = g.beds_cover(X, Y)
+    assert m.min() == 0.0 and m.max() == 1.0 and ((m > 0) & (m < 1)).any()  # a soft edge, for the shader
+    # on a pad narrower than the beds, they keep inside it
+    g.lay_bare(lambda X, Y: np.abs(X) - 9.0)  # a strip 18 m wide
+    beds = g.in_beds(X, Y)
+    assert beds.any() and not beds[np.abs(X) + realsite.ragged(X, Y, 1.5) > 9.0 - g.BEDS_INSET + 0.05].any()
+
+
+def test_the_house_garden_is_laid_in_gravel_beds(spec, house):
+    """The owner's direction: a denser garden, gravel between the drifts."""
+    beds = spec.site.terrain.beds
+    assert beds is not None and 20 * 0.3048 <= float(beds.out) * 0.0254 <= 30 * 0.3048
+    gravel = spec.types.materials[beds.ground]
+    assert gravel.texture and "gravel" in (gravel.texture.polyhaven or "")
+    assert house["site"]["terrain"]["beds"] == {"out_m": pytest.approx(float(beds.out) * 0.0254), "ground": gravel.unreal}
+    garden = [p for p in spec.site.planting if p.garden]
+    # every garden planting fits in the beds
+    assert all(float(p.far) <= float(beds.out) for p in garden)
+    # the bigger plants are placed first and the rosettes fill round them
+    assert garden[0].native == "hesperoyucca_whipplei" and garden[-1].native == "sedum_spathulifolium"

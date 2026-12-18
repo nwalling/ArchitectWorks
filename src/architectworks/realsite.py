@@ -142,6 +142,7 @@ class Ground:
         self.clearing: tuple | None = None
         self.mown: tuple | None = None
         self.bare: Any = None
+        self.beds: tuple | None = None
 
     # plan (X, Y) <-> map
     def to_pixel(self, name: str, X, Y):
@@ -217,9 +218,36 @@ class Ground:
             return np.zeros(np.shape(X), bool)
         return self.bare(X, Y) + ragged(X, Y, 1.5) < 0
 
+    BEDS_INSET = 0.8  # m the beds keep inside the bare pad's edge
+    BEDS_SOFT = 0.12  # m over which a bed's gravel gives way to the ground round it
+
+    def lay_beds(self, dist, out: float) -> None:
+        """Gravel garden beds out to about ``out`` from the building
+        (``dist`` as for clear_round), their edge wandering a metre or
+        two, and on a bare pad (lay_bare) kept a little inside it."""
+        self.beds = (dist, out)
+
+    def beds_cover(self, X, Y):
+        """How much of the ground at plan points is bed gravel: 1 in a bed, 0
+        outside, easing over BEDS_SOFT at the edge."""
+        _, np = _cv()
+        X, Y = np.asarray(X, float), np.asarray(Y, float)
+        if self.beds is None:
+            return np.zeros(np.shape(X), np.float32)
+        dist, out = self.beds
+        # a wobble of its own, so the beds' edge does not run parallel to the pad's
+        s = out - (dist(X, Y) + ragged(X + 41.0, Y - 17.0, 1.5))
+        if self.bare is not None:
+            s = np.minimum(s, -(self.bare(X, Y) + ragged(X, Y, 1.5)) - self.BEDS_INSET)
+        return np.clip(0.5 + s / self.BEDS_SOFT, 0.0, 1.0).astype(np.float32)
+
+    def in_beds(self, X, Y):
+        """Plan points in the beds."""
+        return self.beds_cover(X, Y) >= 0.5
+
     def classes(self, X, Y, rgb=None, ir=None, z=None):
         """Land cover at plan points (an index into COVER), mown and bare
-        ground included."""
+        ground and the gravel beds included."""
         _, np = _cv()
         rgb = self.sample("photo_near", X, Y) if rgb is None else rgb
         ir = self.sample("infrared_near", X, Y) if ir is None else ir
@@ -230,6 +258,8 @@ class Ground:
             c[(dist(X, Y) + ragged(X, Y) < r) & (c != COVER.index("water"))] = COVER.index("grass")
         if self.bare is not None:
             c[self.bare_inside(X, Y) & (c != COVER.index("water"))] = COVER.index("bare")
+        if self.beds is not None:  # gravel: nothing wild grows in it
+            c[self.in_beds(X, Y) & (c != COVER.index("water"))] = COVER.index("bare")
         return c
 
     def find_patch(self, dist, r1: float, box: tuple[float, float, float, float], reach: float, step: float = 8.0):

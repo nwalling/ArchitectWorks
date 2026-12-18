@@ -272,20 +272,31 @@ export function addMacroVariation(mat) {
 
 // Real ground: the aerial photograph gives the colour (a near one over the
 // surveyed square, a coarser one beyond), and the close-up texture only its
-// light and dark, as in Blender (landscape.ground_from_photo).
-export async function addGroundPhoto(mat, ground, f, quality) {
-  const load = async (g) => {
-    const t = await f.texture(g.file, { srgb: true, repeat: false, anisotropy: quality.anisotropy });
+// light and dark, as in Blender (landscape.ground_from_photo). In the garden
+// beds, the gravel (``gravel``: its material) instead (landscape.ground_beds).
+export async function addGroundPhoto(mat, ground, f, quality, gravel = null) {
+  const load = async (g, srgb = true) => {
+    const t = await f.texture(g.file, { srgb, repeat: false, anisotropy: quality.anisotropy });
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     return t;
   };
-  const [near, far] = await Promise.all([load(ground.near), load(ground.far)]);
+  const beds = ground.beds && gravel && gravel.map ? ground.beds : null;
+  const [near, far, bedMask] = await Promise.all([load(ground.near), load(ground.far), beds ? load(beds, false) : null]);
   const box = (g) => new THREE.Vector4(g.box[0], g.box[1], 1 / (g.box[2] - g.box[0]), 1 / (g.box[3] - g.box[1]));
   const uniforms = {
     awNear: { value: near }, awFar: { value: far },
     awNearBox: { value: box(ground.near) }, awFarBox: { value: box(ground.far) },
     awDetailLum: { value: ground.detail_lum || 0.2 },
   };
+  const bedsGlsl = beds ? `
+        {
+          vec2 ub = (vAwPlan - awBedsBox.xy) * awBedsBox.zw;
+          float bed = (ub.x > 0.0 && ub.y > 0.0 && ub.x < 1.0 && ub.y < 1.0) ? texture2D(awBeds, ub).r : 0.0;
+          if (bed > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(awGravel, vAwPlan * awGravelK).rgb, bed);
+        }` : '';
+  if (beds) {
+    Object.assign(uniforms, { awBeds: { value: bedMask }, awBedsBox: { value: box(beds) }, awGravel: { value: gravel.map }, awGravelK: { value: gravel.map.repeat.x } });
+  }
   patch(mat, 'aw-photo', (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -297,7 +308,10 @@ export async function addGroundPhoto(mat, ground, f, quality) {
         varying vec2 vAwPlan;
         uniform sampler2D awNear, awFar;
         uniform vec4 awNearBox, awFarBox;
-        uniform float awDetailLum;`)
+        uniform float awDetailLum;${beds ? `
+        uniform sampler2D awBeds, awGravel;
+        uniform vec4 awBedsBox;
+        uniform float awGravelK;` : ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
           vec2 un = (vAwPlan - awNearBox.xy) * awNearBox.zw;
@@ -308,7 +322,7 @@ export async function addGroundPhoto(mat, ground, f, quality) {
           if (inNear > 0.0) photo = mix(photo, texture2D(awNear, un).rgb, inNear);
           float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           diffuseColor.rgb = photo * (0.25 + 0.75 * lum / awDetailLum);
-        }`);
+        }${bedsGlsl}`);
   });
 }
 

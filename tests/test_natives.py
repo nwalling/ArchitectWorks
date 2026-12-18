@@ -150,6 +150,17 @@ def terrain(landscape):
     return T
 
 
+@pytest.fixture(autouse=True)
+def fresh_garden(request):
+    """Each test plants its own garden (scatter keeps the garden's plants
+    on the terrain, so the plantings of one build keep clear of each other)."""
+    if "terrain" in request.fixturenames:
+        T = request.getfixturevalue("terrain")
+        T.garden = None
+        for k in ("has_beds", "in_beds"):
+            T.__dict__.pop(k, None)
+
+
 def test_only_a_garden_grows_on_the_bare_pad(landscape, terrain):
     T = terrain
     bed = {"count": 150, "near_m": 0.6, "far_m": 8.0, "spacing_m": 0.3}
@@ -192,3 +203,39 @@ def test_low_plants_do_not_block_a_view(landscape, terrain):
     low = landscape.scatter(T, dict(bed, low=True), 3, views)
     wedge = lambda p: landscape.in_view(p[:, 0], p[:, 1], views)
     assert not wedge(tall).any() and wedge(low).any()
+
+
+def test_a_garden_in_beds_lays_its_drifts_apart_with_gravel_between(landscape, terrain):
+    """With gravel beds, the garden grows only in them; each kind gathers in
+    its own drifts, laid where the others' are not, and no plant grows into
+    another of any kind, so gravel shows between."""
+    T = terrain
+    beds = lambda X, Y: (np.hypot(np.asarray(X) - T.cx, np.asarray(Y) - T.cy) < 16.0) & (landscape._seg_distance(np.asarray(X, float), np.asarray(Y, float), T.site["outline"]) > 0.3)  # noqa: E731
+    T.has_beds, T.in_beds = True, beds
+    kinds = [
+        {"count": 120, "near_m": 0.5, "far_m": 9.0, "spacing_m": 0.7, "drift_m": 3.0},
+        {"count": 300, "near_m": 0.5, "far_m": 9.0, "spacing_m": 0.3, "drift_m": 2.0},
+        {"count": 300, "near_m": 0.5, "far_m": 9.0, "spacing_m": 0.3, "drift_m": 1.8},
+    ]
+    laid = [landscape.scatter(T, dict(k, garden=True, low=True), 10 + i) for i, k in enumerate(kinds)]
+    assert all(len(p) >= 0.8 * k["count"] for p, k in zip(laid, kinds))
+    for p in laid:
+        assert beds(p[:, 0], p[:, 1]).all()
+    reach = [landscape.Garden.reach(k["spacing_m"]) for k in kinds]
+    for i in range(3):
+        for j in range(i + 1, 3):
+            a, b = laid[i], laid[j]
+            d = np.hypot(a[:, None, 0] - b[None, :, 0], a[:, None, 1] - b[None, :, 1])
+            assert d.min() >= reach[i] + reach[j] - 1e-9
+    # the drifts' middles spread out: none sits on top of another
+    mids = T.garden.mids
+    gap = np.hypot(mids[:, None, 0] - mids[None, :, 0], mids[:, None, 1] - mids[None, :, 1]) + np.eye(len(mids)) * 1e9
+    assert np.median(gap.min(1)) > 0.8 * np.median(mids[:, 2]) * 2
+    # gravel between: well under all the beds' ground is within a plant's reach
+    X, Y = np.meshgrid(np.linspace(T.cx - 16, T.cx + 16, 161), np.linspace(T.cy - 16, T.cy + 16, 161))
+    inside = beds(X, Y)
+    near = np.zeros(X.shape, bool)
+    for p, r in zip(laid, reach):
+        for x, y in p:
+            near |= np.hypot(X - x, Y - y) < r
+    assert 0.05 < near[inside].mean() < 0.75

@@ -193,10 +193,11 @@ def sky_files(sky: dict, rotation_deg: float, dest: Path) -> dict:
 # ---- real ground --------------------------------------------------------------------
 
 
-def ground_files(ground: dict | None, detail_path: str | None, dest: Path) -> dict | None:
+def ground_files(ground: dict | None, detail_path: str | None, dest: Path, beds_material: str | None = None) -> dict | None:
     """The aerial photographs Blender laid on the plan, as WebP, and how
     bright the close-up ground texture is on average (the explorer lays the
-    texture's light and dark over the photograph, as Blender does)."""
+    texture's light and dark over the photograph, as Blender does); with
+    gravel beds, their mask and the gravel's material."""
     if not ground or not ground.get("textures"):
         return None
     cv2, np = _cv()
@@ -209,6 +210,8 @@ def ground_files(ground: dict | None, detail_path: str | None, dest: Path) -> di
         (dest / "textures").mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(dest / rel), img, [cv2.IMWRITE_WEBP_QUALITY, 82])
         out[key] = {"file": rel, "box": g["box"]}
+    if "beds" in out:
+        out["beds"]["material"] = beds_material
     lum = 0.2
     if detail_path:
         small = _read(detail_path, 64)
@@ -509,7 +512,8 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
             meta["bytes"] = (web / meta["glb"]).stat().st_size
     bundle_viewer(web, log)
     gmat = ((site or {}).get("terrain") or {}).get("ground")
-    ground = ground_files(bw.get("ground"), ((tex_for.get(gmat) or {}).get("maps") or {}).get("diff"), web)
+    beds = ((site or {}).get("terrain") or {}).get("beds") or {}
+    ground = ground_files(bw.get("ground"), ((tex_for.get(gmat) or {}).get("maps") or {}).get("diff"), web, beds.get("ground"))
     scene = {
         "format": "architectworks-web",
         "version": 1,
