@@ -97,6 +97,10 @@ async function main() {
   const [sky, mats, terrain, scatterBuf] = await Promise.all([skyP, matsP, terrainP, scatterP]);
   const house = await loadHouse(f, S.house, mats);
   scene.add(house.root);
+  // the flues' turbine ventilators turn in the breeze, each round its own axis
+  const turbines = [];
+  house.root.traverse((o) => { if (/\.turbine$/.test((o.userData && o.userData.name) || '')) turbines.push(o); });
+  turbines.forEach((t, i) => { t.userData.spin = 1.9 + 0.45 * i; });
 
   if (sky) {
     scene.environment = sky.envMap;
@@ -402,6 +406,7 @@ async function main() {
     }
     if (sky) sky.dome.position.copy(camera.position);
     if (sea) sea.material.userData.time.value += dt;
+    for (const t of turbines) t.rotation.y += dt * t.userData.spin;
     if (ringT > 0) {
       ringT = Math.max(0, ringT - dt * 0.8);
       ring.material.opacity = ringT * 0.85;

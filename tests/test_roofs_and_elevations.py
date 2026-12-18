@@ -135,15 +135,24 @@ def test_roof_is_open_under_the_skylight(house):
 
 @pytest.mark.parametrize("flue, top_ft", [("flue_n", 115 + 3 / 12), ("flue_s", 114 + 8 / 12)])
 def test_flues_rise_from_the_cores_to_their_ball_caps(house, flue, top_ft):
-    p = _placements(house, flue)[0]
-    v = _world_verts(house, p)
+    parts = {p["id"].split(".")[1]: p for p in _placements(house, flue)}
+    assert set(parts) == {"flue", "turbine"}
+    # the ball is a turbine ventilator, its own piece round the pipe's axis so that it can turn
+    pipe, head = _world_verts(house, parts["flue"]), _world_verts(house, parts["turbine"])
+    assert parts["turbine"]["category"] == "Fixtures"
+    assert np.allclose(np.array(parts["turbine"]["matrix"])[:2, 3], house["points"][flue])
+    assert head[:, 2].min() == pytest.approx(pipe[:, 2].max(), abs=1e-6)
+    v = np.vstack([pipe, head])
     assert v[:, 2].max() == pytest.approx((top_ft - 100) * FT, abs=2e-3)
     assert v[:, 2].min() == pytest.approx((105 + 8 / 12 - 100) * FT, abs=1e-4)  # top of the core
     core = "core_n" if flue == "flue_n" else "core_s"
     centre = np.array(house["points"][flue])
     assert np.hypot(*(centre - np.array(house["points"][core]))) < (1 + 7 / 12 - 6 / 12) * FT  # pipe inside the core
-    width = v[:, 0].max() - v[:, 0].min()
+    width = 2 * np.hypot(*(head[:, :2] - house["points"][flue]).T).max()
     assert width == pytest.approx((1 + 7 / 12) * FT, rel=0.01)  # the ball is the widest part
+    # where the pipe passes up through the flat roof, a collar seals it
+    roof = "roof_hall_n" if flue == "flue_n" else "roof_hall_s"
+    assert any(p["id"] == f"{roof}.flashing.{flue}" for p in house["placements"])
 
 
 def test_new_stone_walls_close_the_music_room(house):
@@ -212,8 +221,7 @@ def test_elevations_put_the_flues_where_they_are_drawn(fits, house, view, flue, 
     sx, bx = v["x"]
     px = sx * h + bx
     assert px == pytest.approx(drawn_x, abs=4.0)
-    p = next(p for p in house["placements"] if p["element"] == flue)
-    top = _world_verts(house, p)[:, 2].max()
+    top = max(_world_verts(house, p)[:, 2].max() for p in house["placements"] if p["element"] == flue)
     sy, by, tilt = v["y"]
     assert sy * top + by + tilt * px == pytest.approx(drawn_top_y, abs=5.0)
 
@@ -279,12 +287,12 @@ def test_living_room_lantern(house):
     assert _world_verts(house, roof)[:, 2].max() == pytest.approx((111 + 10.75 / 12 - 100) * FT, abs=0.06)  # meets the ring (plus the glass)
 
 
-def test_rings_are_steel_bands_standing_above_the_roofing(house):
+def test_rings_are_cor_ten_bands_standing_above_the_roofing(house):
     comps = {c["name"]: c for c in house["components"]}
     for pav in ("pav_tl", "pav_tr", "pav_center", "pav_br", "pav_living"):
         ring = next(p for p in _placements(house, pav) if p["id"].endswith(".ring"))
         dome = next(p for p in _placements(house, pav) if p["id"].endswith(".skylight"))
-        assert comps[ring["component"]]["material_slots"] == ["M_SteelPainted"]
+        assert comps[ring["component"]]["material_slots"] == ["M_CorTen"]
         band_top = _world_verts(house, ring)[:, 2].max()
         assert _world_verts(house, dome)[:, 2].min() == pytest.approx(band_top, abs=1e-4)
         cone = next(p for p in _placements(house, pav) if p["id"].endswith(".roof_conical"))
@@ -345,7 +353,9 @@ def test_glass_meets_the_ring_along_a_level_line(house, pav):
         at_ring = v[np.isclose(np.hypot(*(v[:, :2] - centre).T), r_out, atol=1e-3)]
         assert len(at_ring) >= 9
         lows = at_ring[:, 2]
-        assert np.ptp(np.round(lows, 4)) <= 0.0254 + 1e-3  # bottom and top of the glass only
+        # bottom and top of the glass only (to within the ring's facets: fitted
+        # to the many-sided ring, the glass dips a millimetre between its corners)
+        assert np.ptp(np.round(lows, 4)) <= 0.0254 + 2.5e-3
 
 
 def test_living_room_lantern_sits_on_one_long_beam(house):

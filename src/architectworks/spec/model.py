@@ -132,6 +132,8 @@ class ComponentType(Strict):
     rise: Length | None = None
     diameter: Length | None = Field(None, description="flues: pipe diameter")
     cap_diameter: Length | None = Field(None, description="flues: diameter of the ball cap")
+    head: Literal["ball", "turbine"] = Field("ball", description="flues: a plain ball cap, or a turbine ventilator whose vanes turn in the wind")
+    head_material: str | None = Field(None, description="flues: material of the cap, when not the pipe's")
     collision: bool = True
     src: Source
 
@@ -680,6 +682,8 @@ class BuildingSpec(Strict):
         for name, c in comps.items():
             if c.material not in mats:
                 errors.append(f"types.components.{name}: unknown material {c.material!r}")
+            if c.head_material is not None and c.head_material not in mats:
+                errors.append(f"types.components.{name}: unknown head material {c.head_material!r}")
             if c.lining is not None and c.lining not in mats:
                 errors.append(f"types.components.{name}: unknown lining material {c.lining!r}")
             if c.profile and c.profile not in profs:

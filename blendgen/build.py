@@ -25,6 +25,8 @@ import time
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
+SMOOTH_ANGLE_DEG = 20.0
+
 FBX_SETTINGS = {
     # Unit scale stays 1.0 in Blender (metres). The FBX carries a unit scale
     # factor instead, so objects keep scale 1 and Unreal converts to cm.
@@ -346,6 +348,10 @@ def build_mesh(name: str, data: dict, materials: list[bpy.types.Material] | None
         layer = me.uv_layers.new(name="UVMap")
         flat = [c for face in data["uv"] for uv in face for c in uv]
         layer.data.foreach_set("uv", flat)
+    # curved things (rings, domes, cones, round walls) shade round; corners
+    # sharper than this stay crisp (the glass hips meet at 29 degrees)
+    me.shade_smooth()
+    me.set_sharp_from_angle(angle=math.radians(SMOOTH_ANGLE_DEG))
     if me.validate(clean_customdata=False):
         log(f"warning: mesh {name} needed cleanup")
     me.update()

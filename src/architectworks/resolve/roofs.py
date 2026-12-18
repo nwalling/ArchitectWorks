@@ -108,6 +108,7 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
         "trimmed_m2": round(drawn - area, 3),
         "top_m": round(z_top, 4),
     }
+    _flashings(spec, el, parts, z_top, model)
     if el.fascia is not None:
         _flat_fascia(spec, el, shape_drawn, parts, z_top, model)
     for k, sk in enumerate(el.skylights):
@@ -115,6 +116,30 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
 
 
 FASCIA_LIP = 0.0254  # the board stands 1" above the roofing
+FLASHING_SKIRT = 0.0762  # a flashing collar spreads 3" onto the roof
+FLASHING_RISE = 0.0889  # and stands 3 1/2" up the pipe
+
+
+def _flashings(spec: BuildingSpec, el: FlatRoof, parts: list, z_top: float, model: Model) -> None:
+    """A collar where a flue passes up through the roof: it seals the joint,
+    so the roofing runs tight to the pipe with nothing open round it."""
+    roof = unary_union(parts)
+    for fl in spec.elements:
+        if getattr(fl, "pattern", None) != "flue" or fl.id not in model.points:
+            continue
+        t = spec.types.components[fl.type]
+        r = to_metres(t.diameter) / 2
+        if not _z(spec, fl.base) < z_top < _z(spec, fl.top) - to_metres(t.cap_diameter):
+            continue
+        cx, cy = model.points[fl.id]
+        if not Point(cx, cy).buffer(r + FLASHING_SKIRT).intersects(roof):
+            continue
+        section = [(r, 0.0), (r + FLASHING_SKIRT, 0.0), (r + 0.012, FLASHING_RISE), (r, FLASHING_RISE)]
+        mesh = g.loft([g.radial_section(360.0 * i / 64, section) for i in range(64)], closed=True)
+        mat, nanite = _material(spec, fl.type)
+        src = src_dict(fl.src, type=fl.type, note="flashing collar where the flue passes through the flat roof")
+        name = model.unique(f"SM_{spec.building.code}_{camel(el.id)}_Flashing{camel(fl.id)}", "Roof", mesh, mat, [], nanite, src, uv="cylinder")
+        model.place(Placement(f"{el.id}.flashing.{fl.id}", name, "Roof", translation((cx, cy, z_top)), el.id, "rule", "medium", src))
 
 
 def _flat_fascia(spec: BuildingSpec, el: FlatRoof, drawn, parts: list, z_top: float, model: Model) -> None:

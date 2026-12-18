@@ -24,7 +24,7 @@ def _solids(resolved):
     for c in resolved["components"]:
         model.components[c["name"]] = type("C", (), {"mesh": g.Mesh([tuple(v) for v in c["mesh"]["verts"]], [tuple(f) for f in c["mesh"]["faces"]], c["mesh"]["face_mat"])})()
     for p in resolved["placements"]:
-        if p["category"] == "Ground" or p["element"] == "aw":
+        if p["category"] in ("Ground", "Fixtures") or p["element"] == "aw":
             continue
         pl = Placement(p["id"], p["component"], p["category"], p["matrix"], p["element"], p["basis"], p["confidence"], p["source"])
         v, tris, slots = _world(model, pl)

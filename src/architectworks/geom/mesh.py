@@ -412,6 +412,43 @@ def sphere(radius: float, segments: int = 24, rings: int = 12, mat: int = 0) -> 
     return Mesh(verts, faces, [mat] * len(faces)).oriented_outward()
 
 
+def turbine(radius: float, throat: float, vanes: int = 18, twist: float = 50.0, louvre: float = 30.0, segments: int = 64, mat: int = 0) -> Mesh:
+    """A turbine ventilator standing on z=0 round the Z axis: a throat ring
+    ``throat`` in radius, curved vanes sweeping out to a ball of ``radius``
+    and back in, twisted round the axis so the wind turns them, and a small
+    domed cap, all within ``radius`` of the axis (the louvred vanes stand a
+    little proud of the ball they sweep). Its top is about 1.7 x radius
+    above the throat ring."""
+    h_ring = 0.035
+    lo, hi = math.asin(-0.8), math.asin(0.88)
+    al = math.radians(louvre)
+    # the vanes' outer edges, at the ball's equator, set its overall width
+    w_eq = 0.8 * 2 * math.pi / vanes
+    radius /= math.hypot(1.0 + math.sin(al) * w_eq / 2, math.cos(al) * w_eq / 2)
+    zc = h_ring + 0.8 * radius
+    parts = [ring(min(throat, radius * math.cos(lo)) - 0.012, max(throat, radius * math.cos(lo)) + 0.012, 0.0, h_ring, segments, mat)]
+    steps = 14
+    thick = 0.003
+    for k in range(vanes):
+        sections = []
+        for i in range(steps + 1):
+            t = i / steps
+            lat = lo + (hi - lo) * t
+            th = math.radians(360.0 * k / vanes + twist * t)
+            rho, z = radius * math.cos(lat), zc + radius * math.sin(lat)
+            er = (math.cos(th), math.sin(th), 0.0)
+            et = (-math.sin(th), math.cos(th), 0.0)
+            w = 0.8 * 2 * math.pi * rho / vanes
+            d = tuple(math.cos(al) * et[j] + math.sin(al) * er[j] for j in range(3))
+            n = tuple(-math.sin(al) * et[j] + math.cos(al) * er[j] for j in range(3))
+            c = (rho * er[0], rho * er[1], z)
+            sections.append([tuple(c[j] + a * d[j] * w / 2 + b * n[j] * thick / 2 for j in range(3)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        parts.append(loft(sections, mat=mat))
+    z_cap = zc + 0.86 * radius
+    parts.append(dome(0.5 * radius, radius - 0.86 * radius, segments, 6, mat).transformed(lambda v: (v[0], v[1], v[2] + z_cap)))
+    return merge(parts)
+
+
 def cylinder(radius: float, z0: float, z1: float, segments: int = 24, mat: int = 0) -> Mesh:
     poly = [(radius * math.cos(2 * math.pi * i / segments), radius * math.sin(2 * math.pi * i / segments)) for i in range(segments)]
     return prism(poly, z0, z1, mat)

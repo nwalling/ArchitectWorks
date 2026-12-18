@@ -150,7 +150,7 @@ def fit_pieces(model: Model, pavilions: dict[str, tuple[float, float]]) -> None:
     ``pavilions`` maps pavilion element ids to their centres."""
     pieces: list[_Piece] = []
     for p in model.placements:
-        if p.category == "Ground" or p.element == "aw":
+        if p.category in ("Ground", "Fixtures") or p.element == "aw":
             continue
         v, tris, slots = _world(model, p)
         if not tris:

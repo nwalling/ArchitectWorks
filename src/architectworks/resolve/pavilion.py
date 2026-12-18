@@ -610,13 +610,13 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
     mat, nanite = c.material(ring_t)
     # the band runs on up through the roofing as the skylight's curb
     z_band = z_rt + (t_v + to_metres(ring.curb) if ring.curb else 0.0)
-    ring_name = model.unique(f"{c.prefix}_{camel(eid)}_CompressionRing", "Structure", g.ring(r_ring - w_ring, r_ring, z_rt - d_ring, z_band, 48), mat, [], nanite, c.tsrc(ring.type), uv="cylinder")
+    ring_name = model.unique(f"{c.prefix}_{camel(eid)}_CompressionRing", "Structure", g.ring(r_ring - w_ring, r_ring, z_rt - d_ring, z_band, 128), mat, [], nanite, c.tsrc(ring.type), uv="cylinder")
     ring_src = c.spec.levels[ring.top].src if ring.top else (ring.src or ring_t.src)
     c.place("ring", ring_name, rotation_z(0.0), "rule", ring_src.confidence, src_dict(ring_src, note=ring_basis))
     if roof.skylight is not None:
         dome_t = c.ctype(roof.skylight.type)
         mat, nanite = c.material(dome_t)
-        dome_name = model.shared(c.prefix, camel(roof.skylight.type), "Roof", g.dome(r_ring - w_ring / 2, to_metres(dome_t.rise), segments=48, rings=8), mat, [], nanite, c.tsrc(roof.skylight.type))
+        dome_name = model.shared(c.prefix, camel(roof.skylight.type), "Roof", g.dome(r_ring - w_ring / 2, to_metres(dome_t.rise), segments=96, rings=12), mat, [], nanite, c.tsrc(roof.skylight.type))
         c.place("skylight", dome_name, translation((0.0, 0.0, z_band)), dome_t.src.basis, dome_t.src.confidence, c.tsrc(roof.skylight.type))
 
     # ---- derived values and cross-checks ----

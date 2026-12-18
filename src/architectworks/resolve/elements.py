@@ -96,15 +96,29 @@ def expand_flue(spec: BuildingSpec, el: Flue, model: Model) -> None:
     z_f = _z(spec, el.floor)
     z_base, z_top = _z(spec, el.base) - z_f, _z(spec, el.top) - z_f
     r_pipe, r_cap = to_metres(t.diameter) / 2, to_metres(t.cap_diameter) / 2
-    z_cap = z_top - r_cap
-    if z_cap - r_cap * 0.5 <= z_base:
-        raise ValueError(f"{el.id}: the cap's top is too close to the base of the pipe")
-    pipe = g.cylinder(r_pipe, z_base, z_cap, 24)
-    cap = g.sphere(r_cap, 24, 12).transformed(lambda v: (v[0], v[1], v[2] + z_cap))
     mat, nanite = _material(spec, el.type)
     src = src_dict(el.src, type=el.type)
-    name = model.unique(f"{prefix}_{camel(el.id)}", "Roof", g.merge([pipe, cap]), mat, [pipe] if t.collision else [], nanite, src, uv="cylinder")
-    model.place(Placement(f"{el.id}.flue", name, "Roof", translation((cx, cy, z_f)), el.id, el.src.basis, el.src.confidence, src))
+    if t.head == "turbine":
+        # the pipe stops at the turbine's throat; the turbine is its own
+        # piece, round its own axis, so that it can turn
+        head = g.turbine(r_cap, r_pipe, segments=64)
+        z_neck = z_top - max(v[2] for v in head.verts)
+        if z_neck - r_cap <= z_base:
+            raise ValueError(f"{el.id}: the turbine's top is too close to the base of the pipe")
+        pipe = g.cylinder(r_pipe, z_base, z_neck, 64)
+        name = model.unique(f"{prefix}_{camel(el.id)}", "Roof", pipe, mat, [pipe] if t.collision else [], nanite, src, uv="cylinder")
+        model.place(Placement(f"{el.id}.flue", name, "Roof", translation((cx, cy, z_f)), el.id, el.src.basis, el.src.confidence, src))
+        head_mat = spec.types.materials[t.head_material].unreal if t.head_material else mat
+        head_name = model.unique(f"{prefix}_{camel(el.id)}_Turbine", "Fixtures", head, head_mat, [], nanite, src, uv="cylinder")
+        model.place(Placement(f"{el.id}.turbine", head_name, "Fixtures", translation((cx, cy, z_f + z_neck)), el.id, el.src.basis, el.src.confidence, src))
+    else:
+        z_cap = z_top - r_cap
+        if z_cap - r_cap * 0.5 <= z_base:
+            raise ValueError(f"{el.id}: the cap's top is too close to the base of the pipe")
+        pipe = g.cylinder(r_pipe, z_base, z_cap, 24)
+        cap = g.sphere(r_cap, 24, 12).transformed(lambda v: (v[0], v[1], v[2] + z_cap))
+        name = model.unique(f"{prefix}_{camel(el.id)}", "Roof", g.merge([pipe, cap]), mat, [pipe] if t.collision else [], nanite, src, uv="cylinder")
+        model.place(Placement(f"{el.id}.flue", name, "Roof", translation((cx, cy, z_f)), el.id, el.src.basis, el.src.confidence, src))
     model.points[el.id] = (cx, cy)
 
 
