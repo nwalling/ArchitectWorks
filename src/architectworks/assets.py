@@ -33,9 +33,10 @@ def wanted(spec: BuildingSpec) -> dict[str, list]:
     textures = sorted({(m.texture.polyhaven, m.texture.resolution) for m in mats if m.texture.polyhaven})
     generated = sorted({(m.texture.generated, m.texture.resolution) for m in mats if m.texture.generated})
     relief = sorted({m.texture.asset for m in mats if m.texture.relief is not None})
-    models = sorted({p.polyhaven for p in spec.site.planting}) if spec.site else []
+    models = sorted({p.polyhaven for p in spec.site.planting if p.polyhaven}) if spec.site else []
+    natives = sorted({p.native for p in spec.site.planting if p.native}) if spec.site else []
     hdris = sorted({(spec.site.sky.hdri, spec.site.sky.resolution)}) if spec.site and spec.site.sky else []
-    return {"textures": textures, "generated": generated, "relief": relief, "models": models, "hdris": hdris}
+    return {"textures": textures, "generated": generated, "relief": relief, "models": models, "natives": natives, "hdris": hdris}
 
 
 def hdri_sun(path: Path) -> dict[str, float] | None:
@@ -158,6 +159,11 @@ def fetch(spec: BuildingSpec, root: Path, log=print) -> dict[str, Any]:
         for rel, f in b.get("include", {}).items():
             total += _download(f["url"], f["md5"], dest.parent / rel, log)
         index["models"][asset] = {"blend": str(dest.relative_to(root))}
+    if want["natives"]:
+        from architectworks import natives
+
+        for mid in want["natives"]:
+            index["models"][mid] = natives.write(mid, root, log)
     site = spec.site
     if site is not None and site.terrain.source == "usgs":
         from architectworks import realsite
@@ -173,7 +179,8 @@ def fetch(spec: BuildingSpec, root: Path, log=print) -> dict[str, Any]:
 
 def resolved_assets(spec: BuildingSpec, root: Path) -> dict[str, Any] | None:
     """What the Blender stage needs: per material the texture maps and their
-    real-world tile size, per plant the .blend file. None if nothing is
+    real-world tile size, per plant (downloaded or modelled here) the .blend
+    file. None if nothing is
     fetched yet."""
     idx_path = root / "index.json"
     if not idx_path.exists():
@@ -206,4 +213,4 @@ def resolved_assets(spec: BuildingSpec, root: Path) -> dict[str, Any] | None:
         folder = (root.parent / g["dir"]).resolve()
         if (folder / "site.json").exists():
             ground = {**json.loads((folder / "site.json").read_text(encoding="utf-8")), "dir": str(folder)}
-    return {"root": str(root.resolve()), "materials": mats, "models": models, "sky": sky, "ground": ground, "license": "CC0 (polyhaven.com)"}
+    return {"root": str(root.resolve()), "materials": mats, "models": models, "sky": sky, "ground": ground, "license": "CC0 (polyhaven.com); the river rock and the Big Sur natives are made here"}

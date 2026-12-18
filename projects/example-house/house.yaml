@@ -817,6 +817,19 @@ site:
     - {polyhaven: boulder_01, count: 10, near: 25'-0", far: 600'-0", spacing: 30'-0", scale: [0.5, 1.0], cover: bare}
     - {polyhaven: rock_07, count: 20, near: 15'-0", far: 600'-0", spacing: 15'-0", cover: bare}
     - {polyhaven: rock_09, count: 20, near: 15'-0", far: 600'-0", spacing: 15'-0", cover: bare}
+    # the owner's direction: plants local to Big Sur, mostly succulents.
+    # None of Big Sur's natives is on Poly Haven, so these are modelled here
+    # (`native:`, see architectworks/natives.py). Round the house, beds on the
+    # graded pad in drifts, as a dry coastal garden plants them (and a
+    # fire-wise one: succulents hold water); beyond, the same plants wild
+    - {native: dudleya_farinosa, count: 800, near: 2'-0", far: 26'-0", spacing: 1'-0", drift: 7'-0", scale: [1.0, 1.8], garden: true, note: "bluff lettuce, the most of the garden"}
+    - {native: dudleya_caespitosa, count: 240, near: 3'-0", far: 30'-0", spacing: 1'-6", drift: 8'-0", scale: [1.0, 1.5], garden: true, note: "sea lettuce"}
+    - {native: sedum_spathulifolium, count: 500, near: 2'-0", far: 24'-0", spacing: 1'-0", drift: 6'-0", scale: [1.2, 2.0], garden: true, note: "Pacific stonecrop, filling between"}
+    - {native: eriogonum_latifolium, count: 220, near: 4'-0", far: 40'-0", spacing: 2'-3", drift: 10'-0", scale: [1.1, 1.7], garden: true, note: "coast buckwheat, its heads gone pink and rust"}
+    - {native: hesperoyucca_whipplei, count: 36, near: 6'-0", far: 45'-0", spacing: 8'-0", scale: [0.85, 1.2], garden: true, note: "chaparral yucca, a few dry stalks from the spring's bloom"}
+    - {native: hesperoyucca_whipplei, count: 140, near: 45'-0", far: 700'-0", spacing: 14'-0", scale: [0.8, 1.2], cover: scrub, note: "on the chaparral slopes"}
+    - {native: eriogonum_latifolium, count: 500, near: 30'-0", far: 400'-0", spacing: 3'-0", drift: 14'-0", scale: [1.0, 1.6], cover: grass, note: "on the open bluff"}
+    - {native: dudleya_farinosa, count: 260, near: 30'-0", far: 500'-0", spacing: 1'-6", drift: 8'-0", scale: [1.0, 1.6], cover: bare, note: "on the rock outcrops"}
   # a clear late-summer morning, as in the owner's photograph: the sun high in
   # the south-east, about as high as the sky photograph's own (53 degrees)
   sun: {date: "2026-08-25", time: "11:15"}
@@ -833,7 +846,7 @@ site:
       fov: 42.86deg
       note: "the pad during construction, looking north over the canyon to the Santa Lucia ridges; the red lines are the owner's sketch of the left bedroom and its neighbour"
       src: {basis: measured, confidence: medium, note: "heading, tilt, roll and angle of view fitted to 138 points of the photograph's skyline against USGS elevation out to 20 km (0.05 degrees rms; the next best heading, 316, fits two and a half times worse); the skyline fits equally well anywhere within 50 m of the pin and falls apart beyond, as the bench's edge hides the ridges. The spot is where the sketched left bedroom (the south pavilion) and its neighbour stand at their sketched bearings"}
-  src: {basis: rule, confidence: medium, note: "the house stands at the map pin, turned as the drawings' arrow turns it; the owner's photograph of the pad agrees: the skyline puts the photographer on this bench, and from there the sketched bedrooms stand where the plan puts the south and south-east pavilions. Ground, sea and where plants grow come from USGS elevation and aerial photographs; the plants are Poly Haven stand-ins for the real species, and the sky is a photograph from elsewhere. Textures and models from polyhaven.com (CC0)"}
+  src: {basis: rule, confidence: medium, note: "the house stands at the map pin, turned as the drawings' arrow turns it; the owner's photograph of the pad agrees: the skyline puts the photographer on this bench, and from there the sketched bedrooms stand where the plan puts the south and south-east pavilions. Ground, sea and where plants grow come from USGS elevation and aerial photographs; the trees, shrubs and grasses are Poly Haven stand-ins for the real species, the succulents and buckwheat are Big Sur natives modelled here, and the sky is a photograph from elsewhere. Textures and models from polyhaven.com (CC0)"}
 floors:
   gap_fill: 5'-0"
 

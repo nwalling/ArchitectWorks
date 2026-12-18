@@ -479,9 +479,9 @@ def test_a_model_planted_twice_is_loaded_once(landscape, tmp_path):
     blend = str(tmp_path / "twig.blend")
     bpy.data.libraries.write(blend, {coll})
     sources = bpy.data.collections.new("SOURCES_TEST")
-    first = landscape.plant_source(sources, blend, {"polyhaven": "twig"}, print)
-    again = landscape.plant_source(sources, blend, {"polyhaven": "twig"}, print)
-    other = landscape.plant_source(sources, blend, {"polyhaven": "twig", "controls": {"Dead Amount": 0.5}}, print)
+    first = landscape.plant_source(sources, blend, {"model": "twig"}, print)
+    again = landscape.plant_source(sources, blend, {"model": "twig"}, print)
+    other = landscape.plant_source(sources, blend, {"model": "twig", "controls": {"Dead Amount": 0.5}}, print)
     assert first is again and other is not first
     assert len(sources.children) == 2
 
@@ -521,7 +521,7 @@ def test_preview_cameras_hide_the_plants_in_their_line_of_sight(house, landscape
     plants = bpy.data.collections.new("PLANTS_TEST")
     scene.collection.children.link(plants)
     sources = bpy.data.collections.new("SOURCES_HIDE_TEST")
-    base = {"polyhaven": "cone", "count": 150, "near_m": 2.0, "far_m": 40.0, "scale": [1.0, 1.0]}
+    base = {"model": "cone", "count": 150, "near_m": 2.0, "far_m": 40.0, "scale": [1.0, 1.0]}
     landscape.plant(T, plants, sources, blend, dict(base, spacing_m=3.0), 3, print)
     landscape.plant(T, plants, sources, blend, dict(base, spacing_m=0.0), 4, print)
     trees, cover = sorted((o for o in plants.objects), key=lambda o: -o["aw_spacing"])

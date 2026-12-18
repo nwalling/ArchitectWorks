@@ -539,8 +539,13 @@ class SiteTerrain(Strict):
     ground: str = Field(description="material id of the ground")
 
 
+# Big Sur natives modelled here (architectworks.natives, blendgen/nativeplants.py)
+NativePlant = Literal["dudleya_farinosa", "dudleya_caespitosa", "hesperoyucca_whipplei", "sedum_spathulifolium", "eriogonum_latifolium"]
+
+
 class SitePlanting(Strict):
-    polyhaven: str = Field(pattern=r"^[a-z0-9_]+$", description="model id on polyhaven.com")
+    polyhaven: str | None = Field(None, pattern=r"^[a-z0-9_]+$", description="model id on polyhaven.com")
+    native: NativePlant | None = Field(None, description="a Big Sur native modelled here (`aw assets` makes it), in place of a Poly Haven model")
     count: int = Field(ge=0)
     near: Length = Field(description="nearest to the building")
     far: Length = Field(description="farthest from the building")
@@ -549,8 +554,20 @@ class SitePlanting(Strict):
     controls: dict[str, float] = Field(default_factory=dict, description="values for the model's own material controls, by input name (Poly Haven's grasses have 'Dead Amount', 0 green to 1 straw)")
     cover: Literal["any", "canopy", "scrub", "grass", "bare"] = Field("any", description="with real terrain: only where the aerial photograph shows this cover")
     bearing: tuple[Angle, Angle] | None = Field(None, description="only within this compass sector as seen from the middle of the building: clockwise from the first bearing to the second")
-    clear_views: bool = Field(True, description="spaced plants keep out of the site cameras' lines of sight to the building; false for a stand a photograph shows standing in one (then only the camera's own spot is kept clear)")
+    clear_views: bool = Field(True, description="spaced plants keep out of the site cameras' lines of sight to the building; false for a stand a photograph shows standing in one (then only the camera's own spot is kept clear). Plants lower than about knee height never block a view and are not kept out")
+    garden: bool = Field(False, description="planted beds: may grow on the bare pad (terrain.bare), which nothing wild does")
+    drift: Length = Field(Fraction(0), description="plants come in drifts about this far across, with open ground between, as a garden or a bluff plants them; 0 scatters them evenly")
     note: str | None = None
+
+    @model_validator(mode="after")
+    def _one_model(self):
+        if (self.polyhaven is None) == (self.native is None):
+            raise ValueError("a planting is either polyhaven: <id> or native: <id>")
+        return self
+
+    @property
+    def model(self) -> str:
+        return self.polyhaven or self.native
 
 
 class SiteSun(Strict):

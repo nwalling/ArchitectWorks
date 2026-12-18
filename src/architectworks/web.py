@@ -246,7 +246,7 @@ def plant_files(planting: list[dict], models: dict, dest: Path, cache: Path, log
     out = {}
     recipes = plant_recipes()
     for p in planting:
-        mid = p["polyhaven"]
+        mid = p["model"]
         if mid in out or mid not in models:
             continue
         controls = p.get("controls") or {}
@@ -521,7 +521,7 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
         "scatter_fields": bw.get("scatter_fields"),
         "materials": materials,
         "plants": plants,
-        "planting": [{k: p.get(k) for k in ("polyhaven", "count", "near_m", "far_m", "note")} for p in (site or {}).get("planting", [])],
+        "planting": [{k: p.get(k) for k in ("model", "source", "count", "near_m", "far_m", "note")} for p in (site or {}).get("planting", [])],
         "sky": sky,
         "sun": (site or {}).get("sun"),
         "haze": {"rgb": (sky or {}).get("horizon_rgb") or [0.62, 0.68, 0.75], "density": haze_per_m(site), "law": "exp"},

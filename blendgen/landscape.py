@@ -453,21 +453,39 @@ def in_sector(T: Terrain, px, py, b0: float, b1: float) -> np.ndarray:
 def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
     """Points (x, y) between ``near`` and ``far`` from the outline, at least
     ``spacing`` apart; returns as many as fit, up to ``count``. Spaced
-    plants (trees, shrubs, rocks) keep out of the ``views`` (see in_view);
-    ground cover, which has no spacing, does not, but thins out toward the
-    far edge of its band."""
+    plants (trees, shrubs, rocks) keep out of the ``views`` (see in_view)
+    unless they are ``low``; ground cover, which has no spacing, does not,
+    but thins out toward the far edge of its band. Nothing grows on the
+    bare pad but a ``garden``; with ``drift_m`` the plants gather in drifts
+    about that wide, a few to a dozen in each."""
     rng = np.random.default_rng(seed)
     R = plant["far_m"] + T.R0
     want, sp = plant["count"], plant["spacing_m"]
+    drift = plant.get("drift_m", 0.0)
+    if drift > 0:
+        # a drift holds about a third of the plants that would fit in it
+        # shoulder to shoulder, so it reads as a drift and not a lawn
+        per = float(np.clip(0.35 * (drift / sp) ** 2, 4, 40)) if sp > 0 else 12.0
+        k = max(1, round(want / per))
+        # the drifts' middles: anywhere in the band (the band's own rules
+        # below then trim the plants round them)
+        mids = np.stack([T.cx + rng.uniform(-R, R, k * 30), T.cy + rng.uniform(-R, R, k * 30)], 1)
+        dm = _seg_distance(mids[:, 0], mids[:, 1], T.site["outline"])
+        mids = mids[(dm >= plant["near_m"]) & (dm <= plant["far_m"])][:k]
+        if len(mids) == 0:
+            return np.zeros((0, 2))
     out = np.zeros((0, 2))
     for _ in range(40):
         n = max(64, (want - len(out)) * 6)
-        p = np.stack([T.cx + rng.uniform(-R, R, n), T.cy + rng.uniform(-R, R, n)], 1)
+        if drift > 0:
+            p = mids[rng.integers(0, len(mids), n)] + rng.normal(0, drift / 4.0, (n, 2))
+        else:
+            p = np.stack([T.cx + rng.uniform(-R, R, n), T.cy + rng.uniform(-R, R, n)], 1)
         d = _seg_distance(p[:, 0], p[:, 1], T.site["outline"])
         band = (d >= plant["near_m"]) & (d <= plant["far_m"])
         if plant.get("bearing"):
             band &= in_sector(T, p[:, 0], p[:, 1], *plant["bearing"])
-        if hasattr(T, "bare"):
+        if hasattr(T, "bare") and not plant.get("garden"):
             band &= ~T.bare(p[:, 0], p[:, 1])
         p, d = p[band], d[band]
         if isinstance(T, RealTerrain) and len(p):
@@ -482,7 +500,9 @@ def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
             # than stopping along a line
             near, far = plant["near_m"], plant["far_m"]
             p = p[rng.uniform(0, 1, len(p)) < 1.0 - _smoothstep(near + 0.5 * (far - near), far, d)]
-        if sp > 0 and views and plant.get("clear_views", True):
+        if sp > 0 and views and plant.get("low"):
+            pass  # too low to stand in anyone's way
+        elif sp > 0 and views and plant.get("clear_views", True):
             p = p[~in_view(p[:, 0], p[:, 1], views, margin=0.6 * sp)]
         elif sp > 0 and views:
             # a stand the photographs show stands where it stands; only the
@@ -580,7 +600,7 @@ def plant_source(sources_parent, model_blend: str, spec: dict, log):
     model with the same material controls shares the first one's meshes
     (a fir is 200 MB of leaves; two copies of it are what tips a render
     out of memory)."""
-    mid = spec["polyhaven"]
+    mid = spec["model"]
     controls = spec.get("controls") or {}
     key = json.dumps([mid, model_blend, controls], sort_keys=True)
     for c in sources_parent.children:
@@ -603,13 +623,24 @@ def plant_source(sources_parent, model_blend: str, spec: dict, log):
     return source
 
 
+# plants no taller than this (as planted, at their largest) never stand in a
+# camera's line of sight to the building: succulents, mats, low rocks
+LOW_M = 0.6
+
+
+def model_height(source) -> float:
+    """The tallest variant's height above its origin (m)."""
+    return max((max(c[2] for c in ob.bound_box) * ob.scale[2] for ob in source.objects if ob.type == "MESH"), default=0.0)
+
+
 def plant(T: Terrain, coll, sources_parent, model_blend: str, spec: dict, seed: int, log, views=None) -> int:
-    mid = spec["polyhaven"]
+    mid = spec["model"]
     source = plant_source(sources_parent, model_blend, spec, log)
     if source is None:
         return 0
     variants = len(source.objects)
-    pts = scatter(T, spec, seed, views)
+    low = model_height(source) * spec["scale"][1] <= LOW_M
+    pts = scatter(T, dict(spec, low=low), seed, views)
     if len(pts) == 0:
         return 0
     rng = np.random.default_rng(seed + 1)
@@ -626,7 +657,8 @@ def plant(T: Terrain, coll, sources_parent, model_blend: str, spec: dict, seed: 
         a.data.foreach_set("value", vals.tolist())
     ob = bpy.data.objects.new(f"Plant_{mid}", me)
     ob["aw_model"] = mid
-    ob["aw_spacing"] = float(spec["spacing_m"])
+    # what hide_in_view goes by: low plants are left alone, like ground cover
+    ob["aw_spacing"] = 0.0 if low else float(spec["spacing_m"])
     coll.objects.link(ob)
     mod = ob.modifiers.new("Instances", "NODES")
     mod.node_group = _instancer_tree(f"AW_Instance_{mid}", source)
@@ -745,13 +777,13 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
     counts = {}
     models = (assets or {}).get("models", {})
     for k, p in enumerate(site["planting"]):
-        blend = models.get(p["polyhaven"])
+        blend = models.get(p["model"])
         if not blend:
-            counts[p["polyhaven"]] = "not fetched"
+            counts[p["model"]] = "not fetched"
             continue
         n = plant(T, coll, sources, blend, p, site["terrain"]["seed"] * 1000 + k, log, views)
-        was = counts.get(p["polyhaven"])
-        counts[p["polyhaven"]] = was + n if isinstance(was, int) else n
+        was = counts.get(p["model"])
+        counts[p["model"]] = was + n if isinstance(was, int) else n
     make_paths_absolute()
     for lc in bpy.context.view_layer.layer_collection.children:
         if lc.name == "SITE_SOURCES":

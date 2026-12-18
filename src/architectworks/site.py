@@ -83,7 +83,7 @@ def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = Non
             "ground": spec.types.materials[t.ground].unreal,
         },
         "planting": [
-            {"polyhaven": p.polyhaven, "count": p.count, "near_m": to_metres(p.near), "far_m": to_metres(p.far), "scale": list(p.scale), "spacing_m": to_metres(p.spacing), "controls": dict(p.controls), "cover": p.cover, "bearing": list(p.bearing) if p.bearing else None, "clear_views": p.clear_views}
+            {"model": p.model, "source": "polyhaven" if p.polyhaven else "native", "count": p.count, "near_m": to_metres(p.near), "far_m": to_metres(p.far), "scale": list(p.scale), "spacing_m": to_metres(p.spacing), "controls": dict(p.controls), "cover": p.cover, "bearing": list(p.bearing) if p.bearing else None, "clear_views": p.clear_views, "garden": p.garden, "drift_m": to_metres(p.drift)}
             for p in site.planting
         ],
         "photos": [

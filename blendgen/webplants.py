@@ -465,8 +465,9 @@ def main(argv: list[str]) -> int:
         objs = [o for o in coll.objects if o.type == "MESH"]
         if kind is None:
             foliage = any("alpha" in material_images(s.material) for o in objs for s in o.material_slots if s.material)
-            kind = kind_of(mid, objs, foliage)
-            budget = BUDGET[kind]
+            # a model made here says what it is and what it may keep
+            kind = coll.get("aw_kind") or kind_of(mid, objs, foliage)
+            budget = int(coll.get("aw_budget") or BUDGET[kind])
         if sum(tris(o) for o in objs) / max(1, len(objs)) > budget:
             break
         chosen = name
