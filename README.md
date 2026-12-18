@@ -62,7 +62,7 @@ Phase 1 models the whole house from a hand-written spec. Its gate is that the mo
 | Every pavilion center placed from the dimension chains | Done: 6 of 9 center points are dimensioned, 3 measured |
 | All ten dimension chains on the foundation plan close | Done, with two readings settled by the fit (below) |
 | Photo of the plan fitted to the model | Done: 22 points, 1.3" mean residual, 2.6" worst |
-| Model drawn over the straightened plan and scored | Done: 94% of column outline, 86% of glazing and 67% of wall outline lands on ink (72% before the two new stone walls, below) |
+| Model drawn over the straightened plan and scored | Done: 96% of column outline, 84% of glazing and 68% of wall outline lands on ink (72% before the two new stone walls, below) |
 | Flat roofs between the pavilions and over the music room | Done (step 2): outlines from the roof plan, height from the NW elevation |
 | Music room skylight, fireplace flues | Done (step 2): the flues check out on both elevations to within 4 px |
 | Stone walls that read as stone | Done (step 2): rubble pattern in the previews, two missing stone walls added |
@@ -238,13 +238,34 @@ The owner's direction, once there were renders to argue with: the stone is river
   | Coast buckwheat (*Eriogonum latifolium*) | Grey mounds, their round flower heads gone pink and rust |
 
   Each is written as a model file shaped like Poly Haven's, with a fine copy for the renders and a coarse one for the browser, so planting and the web explorer treat it like any other.
-- **Where they grow.** Round the house they are planted in drifts (`drift`) in beds on the graded pad (`garden: true`; nothing wild may grow on the pad). Beyond the beds, the same plants grow where the aerial photographs say they would: yuccas on the chaparral, buckwheat on the open bluff, dudleyas on the rock. Low plants are never moved out of a camera's line of sight: a 3 cm stonecrop has yet to block anybody's view of anything.
+- **Where they grow.** Round the house they grow in gravel beds (`terrain.beds`): crushed granite out to about 26 ft from the house and through the court, the edge wandering as a raked edge does, kept inside the graded pad. The garden plantings (`garden: true`) grow only there, each kind in its own drifts (`drift`), laid where the other kinds' drifts are not, with gravel between and no plant growing into its neighbour. The yuccas and buckwheat go in first and the rosettes fill round them, which is also how a gardener does it, for the same reason: nobody wants to move a yucca twice. Beyond the beds, the same plants grow where the aerial photographs say they would: yuccas on the chaparral, buckwheat on the open bluff, dudleyas on the rock. Low plants are never moved out of a camera's line of sight: a 3 cm stonecrop has yet to block anybody's view of anything.
 
 | In the garden, on the south side | Inside the south pavilion |
 | --- | --- |
 | ![Dudleyas, stonecrop and buckwheat in drifts in front of the glazed pavilions](docs/site/bigsur-garden.jpg) | ![Cream plaster on the curved stone wall, redwood rafters and boards overhead, a river-rock pier](docs/site/inside-south-pavilion.jpg) |
 
 The garden view is a site camera like the others (`site-garden`; *In the garden* in the web explorer). The inside view is lit only by the sky through the glass, since nobody has drawn the lamps yet, and the plaster is a good deal creamier with the lights on.
+
+### The owner's punch list
+
+Renders invite comments the way wet paint invites a finger, and the fifth round arrived as a list. Here is what came of each item:
+
+| Asked for | What the model does now |
+| --- | --- |
+| Seal the panels beside the living room's lantern, which read as glass | Vertical redwood boards |
+| Clean beam joins, and one beam that ran on far past where it had any business being | Lantern headers and trellis slats meet on mitres, and the long lantern beam stops at its post |
+| Round compression rings, in Cor-Ten | Round rings of weathering steel, rusted to a deep brown |
+| Shingles brought down flush onto the flat roofs | The cones' shingles run down onto the flat roofs and stop on them, with no gap underneath |
+| The flat roofs planted, moss and small succulents | A mat of moss and stonecrop on a thin growing medium (`texture: {generated: big_sur_living_roof}`), with stonecrop and both dudleyas set into it in drifts by the resolver (`living:` on a flat roof). They keep clear of the edges, the flues, the skylight and wherever a cone comes down onto the roof |
+| A spinning ventilator on each flue, the pipe in Cor-Ten, and the roof and pipe properly joined | Turbine ventilators on Cor-Ten flues, flashed into the roof. In the web explorer they turn |
+| Clean intersections everywhere | A fit pass over the whole structure ([`resolve/clean.py`](src/architectworks/resolve/clean.py)). Where two pieces fill the same space, the one built later is scribed round the other, as a carpenter scribes a board to stone. Two pavilions' roofs and trellises meet on the line midway between them |
+| Low redwood decks outside the glazed walls, and a tidier footprint | Decks at floor height, 4 ft out from the glass. Boards run along each wall and meet their neighbours on the mitre like a picture frame, and a rim board runs down into the ground (`deck` elements). The slab is now closed between pavilions only where a flat roof covers it, so the open court is open ground and not a parking lot |
+| A cutout under the glass gable | The music room's roof is open under its skylight |
+| A denser garden, with gravel between the drifts | Gravel beds round the house and through the court. Each kind of plant grows in its own fuller drifts, set apart from the others, with the gravel showing between (below) |
+
+| The living roof over the south hall | A deck corner, and the garden beyond it |
+| --- | --- |
+| ![Moss and stonecrop on the flat roof round the glass skylight, Cor-Ten flues with turbine ventilators, shingled cones](docs/site/living-roof.jpg) | ![Redwood deck boards mitred at the corner, a rim board, gravel with drifts of dudleya beyond](docs/site/deck-corner.jpg) |
 
 ## Phase 0 status
 
@@ -363,8 +384,7 @@ The drawings mostly agree with themselves. Five dimension chains on the foundati
 - Interior walls and the remaining connections between pavilions are not read. The slab between pavilions is inferred by closing gaps under 10 feet.
 - The small pavilions' ring radius is assumed (1'-6"), so their roof pitches come out steep and are reported as conflicts.
 - The two round cores may be fireplace flues that rise above the roof. They are modelled to the top of masonry.
-- Not modelled: column notches, door frames, trellis, gutters and footings.
-- Materials are flat-color placeholders named for Unreal.
+- Not modelled: column notches, gutters and footings.
 - The sheets are read by hand with tooling; reading them automatically is phase 2.
 
 The five sheet photos in `projects/example-house/sheets/` are a third party's drawings. Keep this repository private unless you have permission to publish them.

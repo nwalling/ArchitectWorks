@@ -629,10 +629,10 @@ def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
             garden = T.garden = Garden()
     reach = Garden.reach(sp)
     if drift > 0:
-        # a drift holds a bit under half of the plants that would fit in it
-        # shoulder to shoulder: full enough to read as a planted drift, open
-        # enough to see the gravel between
-        per = float(np.clip(0.45 * (drift / sp) ** 2, 4, 60)) if sp > 0 else 12.0
+        # a drift holds about two thirds of the plants that would fit in it
+        # shoulder to shoulder: full enough to read as a planted drift, with
+        # the gravel showing between one drift and the next
+        per = float(np.clip(0.6 * (drift / sp) ** 2, 4, 60)) if sp > 0 else 12.0
         mids = _drifts(T, plant, max(1, round(want / per)), rng, garden)
         if len(mids) == 0:
             return np.zeros((0, 2))
@@ -689,6 +689,11 @@ def scatter(T: Terrain, plant: dict, seed: int, views=None) -> np.ndarray:
                 keep.append(q)
                 cells.setdefault((ci, cj), []).append(q)
             out = np.vstack([out, np.asarray(keep).reshape(-1, 2)])
+            left = want - len(out)
+            if drift > 0 and left > 0 and len(keep) < 0.2 * (left + len(keep)):
+                # the drifts are full: start new ones, where the gravel is open
+                more = _drifts(T, plant, max(1, round(left / per)), rng, garden)
+                mids = np.vstack([mids, more]) if len(more) else mids
         else:
             out = np.vstack([out, p[: want - len(out)]])
         if len(out) >= want:

@@ -919,10 +919,10 @@ site:
     # water); the bigger plants first, the rosettes filling round them.
     # Beyond, the same plants wild
     - {native: hesperoyucca_whipplei, count: 30, near: 6'-0", far: 26'-0", spacing: 8'-0", scale: [0.85, 1.2], garden: true, note: "chaparral yucca, a few dry stalks from the spring's bloom"}
-    - {native: eriogonum_latifolium, count: 260, near: 3'-0", far: 26'-0", spacing: 2'-3", drift: 10'-0", scale: [1.1, 1.7], garden: true, note: "coast buckwheat, its heads gone pink and rust"}
+    - {native: eriogonum_latifolium, count: 240, near: 3'-0", far: 26'-0", spacing: 2'-3", drift: 10'-0", scale: [1.1, 1.7], garden: true, note: "coast buckwheat, its heads gone pink and rust"}
     - {native: dudleya_caespitosa, count: 340, near: 2'-0", far: 26'-0", spacing: 1'-6", drift: 8'-0", scale: [1.0, 1.5], garden: true, note: "sea lettuce"}
-    - {native: dudleya_farinosa, count: 900, near: 1'-6", far: 26'-0", spacing: 1'-0", drift: 7'-0", scale: [1.0, 1.8], garden: true, note: "bluff lettuce, the most of the garden"}
-    - {native: sedum_spathulifolium, count: 620, near: 1'-6", far: 26'-0", spacing: 1'-0", drift: 6'-0", scale: [1.2, 2.0], garden: true, note: "Pacific stonecrop, in low mats between"}
+    - {native: dudleya_farinosa, count: 860, near: 1'-6", far: 26'-0", spacing: 1'-0", drift: 7'-0", scale: [1.0, 1.8], garden: true, note: "bluff lettuce, the most of the garden"}
+    - {native: sedum_spathulifolium, count: 560, near: 1'-6", far: 26'-0", spacing: 1'-0", drift: 6'-0", scale: [1.2, 2.0], garden: true, note: "Pacific stonecrop, in low mats between"}
     - {native: hesperoyucca_whipplei, count: 140, near: 45'-0", far: 700'-0", spacing: 14'-0", scale: [0.8, 1.2], cover: scrub, note: "on the chaparral slopes"}
     - {native: eriogonum_latifolium, count: 500, near: 30'-0", far: 400'-0", spacing: 3'-0", drift: 14'-0", scale: [1.0, 1.6], cover: grass, note: "on the open bluff"}
     - {native: dudleya_farinosa, count: 260, near: 30'-0", far: 500'-0", spacing: 1'-6", drift: 8'-0", scale: [1.0, 1.6], cover: bare, note: "on the rock outcrops"}
