@@ -535,7 +535,16 @@ def _instancer_tree(name: str, source) -> bpy.types.NodeTree:
     rot.inputs["Name"].default_value, scl.inputs["Name"].default_value, var.inputs["Name"].default_value = "aw_rot", "aw_scale", "aw_variant"
     euler = n.new("ShaderNodeCombineXYZ")
     link(rot.outputs["Attribute"], euler.inputs["Z"])
-    link(gi.outputs["Geometry"], inst.inputs["Points"])
+    # points flagged ``aw_hide`` are left out (see hide_in_view); with no such
+    # attribute nothing is
+    hide = n.new("GeometryNodeInputNamedAttribute")
+    hide.data_type = "BOOLEAN"
+    hide.inputs["Name"].default_value = "aw_hide"
+    drop = n.new("GeometryNodeDeleteGeometry")
+    drop.domain = "POINT"
+    link(gi.outputs["Geometry"], drop.inputs["Geometry"])
+    link(hide.outputs["Attribute"], drop.inputs["Selection"])
+    link(drop.outputs["Geometry"], inst.inputs["Points"])
     link(coll.outputs["Instances"], inst.inputs["Instance"])
     inst.inputs["Pick Instance"].default_value = True
     link(var.outputs["Attribute"], inst.inputs["Instance Index"])
@@ -617,10 +626,41 @@ def plant(T: Terrain, coll, sources_parent, model_blend: str, spec: dict, seed: 
         a.data.foreach_set("value", vals.tolist())
     ob = bpy.data.objects.new(f"Plant_{mid}", me)
     ob["aw_model"] = mid
+    ob["aw_spacing"] = float(spec["spacing_m"])
     coll.objects.link(ob)
     mod = ob.modifiers.new("Instances", "NODES")
     mod.node_group = _instancer_tree(f"AW_Instance_{mid}", source)
     return len(pts)
+
+
+def hide_in_view(views=None) -> int:
+    """For one more camera, after planting: hide the spaced plants (trees,
+    shrubs, rocks) standing in its line of sight to the building, as
+    ``scatter`` keeps them out of the site cameras' (``views`` as for
+    in_view). The plants stay in the file; this only flags them for the
+    renders that follow. ``hide_in_view()`` shows them all again. Returns
+    how many are hidden."""
+    hidden = 0
+    for ob in bpy.data.objects:
+        if "aw_model" not in ob or ob.type != "MESH":
+            continue
+        me = ob.data
+        if "aw_hide" in me.attributes:
+            me.attributes.remove(me.attributes["aw_hide"])
+        sp = float(ob.get("aw_spacing", 0.0))
+        if not views or sp <= 0 or len(me.vertices) == 0:
+            me.update()
+            continue
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3) @ np.asarray(ob.matrix_world)[:3, :3].T + np.asarray(ob.matrix_world)[:3, 3]
+        mask = in_view(co[:, 0], co[:, 1], views, margin=0.6 * sp)
+        if mask.any():
+            a = me.attributes.new("aw_hide", "BOOLEAN", "POINT")
+            a.data.foreach_set("value", mask.tolist())
+            hidden += int(mask.sum())
+        me.update()
+    return hidden
 
 
 def make_paths_absolute() -> None:

@@ -570,14 +570,28 @@ def render_preview(resolved: dict, out_dir: str, samples: int) -> str:
         scene.view_settings.view_transform = "Standard"
         scene.view_settings.exposure = -0.2
     stem = os.path.join(out_dir, "preview", resolved["building"]["id"])
+    # the planting keeps clear of the site cameras' lines of sight, not
+    # these two: hide what stands between each and the house while it renders
+    landscape = sibling("landscape") if has_site else None
+
+    def clear_view() -> None:
+        if landscape is not None:
+            n = landscape.hide_in_view([((cam.location.x, cam.location.y), (cx, cy), span / 2)])
+            if n:
+                log(f"preview {os.path.basename(scene.render.filepath)}: {n} plants in the line of sight hidden")
+
     scene.render.filepath = stem + ".png"
+    clear_view()
     bpy.ops.render.render(write_still=True)
 
     # the other side, where the stone walls are
     cam.location = target + Vector((-9.5, -11.0, 4.6)) * max(1.0, 0.72 * span / 7.7)
     cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
     scene.render.filepath = stem + "-stone-side.png"
+    clear_view()
     bpy.ops.render.render(write_still=True)
+    if landscape is not None:
+        landscape.hide_in_view()
 
     # straight down, orthographic, north (plan +Y) up: compare with the plan sheet
     top_data = bpy.data.cameras.new("PreviewTop")

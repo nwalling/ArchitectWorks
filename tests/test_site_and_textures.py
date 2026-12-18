@@ -476,3 +476,41 @@ def test_a_photographed_stand_may_stand_in_a_line_of_sight(house, landscape):
     assert not wedge(kept_out).any() and wedge(shown).any()
     near_cam = [(cam, (cam[0] - 15.0, cam[1]), 0.0)]
     assert not landscape.in_view(shown[:, 0], shown[:, 1], near_cam).any()
+
+
+def test_preview_cameras_hide_the_plants_in_their_line_of_sight(house, landscape, tmp_path):
+    """A camera the planting did not keep clear for (the previews) can hide
+    the spaced plants in its line of sight while it renders; they come back
+    afterwards, and ground cover (no spacing) is never hidden."""
+    import bpy
+
+    mesh = bpy.data.meshes.new("cone")
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 3)], [], [(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)])
+    coll = bpy.data.collections.new("cone_LOD0")
+    coll.objects.link(bpy.data.objects.new("cone", mesh))
+    blend = str(tmp_path / "cone.blend")
+    bpy.data.libraries.write(blend, {coll})
+    T = landscape.Terrain(invented(house["site"]))
+    T.xs, T.ys = np.linspace(T.cx - 100, T.cx + 100, 5), np.linspace(T.cy - 100, T.cy + 100, 5)
+    T.Z = np.zeros((5, 5))  # flat ground is enough here
+    scene = bpy.context.scene
+    plants = bpy.data.collections.new("PLANTS_TEST")
+    scene.collection.children.link(plants)
+    sources = bpy.data.collections.new("SOURCES_HIDE_TEST")
+    base = {"polyhaven": "cone", "count": 150, "near_m": 2.0, "far_m": 40.0, "scale": [1.0, 1.0]}
+    landscape.plant(T, plants, sources, blend, dict(base, spacing_m=3.0), 3, print)
+    landscape.plant(T, plants, sources, blend, dict(base, spacing_m=0.0), 4, print)
+    trees, cover = sorted((o for o in plants.objects), key=lambda o: -o["aw_spacing"])
+
+    def shown(ob):
+        dg = bpy.context.evaluated_depsgraph_get()
+        return sum(1 for i in dg.object_instances if i.is_instance and i.parent and i.parent.original == ob)
+
+    before = shown(trees), shown(cover)
+    assert before[0] > 0 and before[1] > 0
+    views = [((T.cx + 35.0, T.cy), (T.cx, T.cy), 8.0)]
+    n = landscape.hide_in_view(views)
+    after = shown(trees), shown(cover)
+    assert n > 0 and after[0] == before[0] - n and after[1] == before[1]
+    landscape.hide_in_view()
+    assert (shown(trees), shown(cover)) == before
