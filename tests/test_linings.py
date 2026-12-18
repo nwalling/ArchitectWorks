@@ -49,8 +49,15 @@ def test_roof_undersides_are_redwood_decking(resolved):
         m = g.Mesh([tuple(v) for v in c["mesh"]["verts"]], [tuple(f) for f in c["mesh"]["faces"]], c["mesh"]["face_mat"])
         for f, s in zip(m.faces, m.face_mat):
             n = g.face_normal(m, f)
-            down = n[2] < -0.5 * math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
-            assert down == (s == 1)
+            length = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+            if length < 2e-6:
+                continue  # a hairline face (under 1 mm2) left by fitting the roof round its neighbours
+            # the ceiling faces down, the roofing up; a face where the roof
+            # was cut to fit round a neighbour may be either
+            if n[2] < -0.9 * length:
+                assert s == 1
+            elif n[2] > -0.5 * length:
+                assert s == 0
 
 
 def test_a_link_wall_is_plastered_toward_the_house(resolved):
@@ -58,7 +65,9 @@ def test_a_link_wall_is_plastered_toward_the_house(resolved):
     the outside: its plaster faces the middle of the house."""
     pl = next(p for p in resolved["placements"] if p["id"] == "link_living_music.wall")
     c = comp(resolved, pl["component"])
-    (inner,) = faces(c, 1)
+    lined = faces(c, 1)
+    assert lined
+    inner = [v for f in lined for v in f]
     M = pl["matrix"]
     world = lambda v: [sum(M[r][k] * (list(v) + [1.0])[k] for k in range(4)) for r in range(3)]
     centre = [sum(world(v)[i] for v in inner) / len(inner) for i in range(2)]

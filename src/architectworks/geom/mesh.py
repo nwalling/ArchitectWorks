@@ -78,6 +78,11 @@ def norm(a: Vec3) -> float:
     return math.sqrt(dot(a, a))
 
 
+def unit_or(a: Vec3, default: Vec3) -> Vec3:
+    n = norm(a)
+    return default if n < 1e-12 else (a[0] / n, a[1] / n, a[2] / n)
+
+
 def unit(a: Vec3) -> Vec3:
     n = norm(a)
     if n < 1e-12:
@@ -223,7 +228,8 @@ def radial_uvs(mesh: Mesh, mode: str = "cylinder", metres_per_tile: float = 1.0)
     wraps."""
     s = 1.0 / metres_per_tile
     out: list[list[Vec2]] = []
-    normals = [unit(face_normal(mesh, f)) for f in mesh.faces]
+    # a hairline face left by a boolean cut may be too thin to have a normal
+    normals = [unit_or(face_normal(mesh, f), (0.0, 0.0, 1.0)) for f in mesh.faces]
     sin_ref = 1.0
     if mode == "cone":
         sloped = [(math.sqrt(max(0.0, 1.0 - n[2] * n[2])), face_area(mesh, f)) for f, n in zip(mesh.faces, normals) if 0.25 < abs(n[2]) < 0.98]

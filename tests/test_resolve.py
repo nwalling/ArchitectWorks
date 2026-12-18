@@ -21,7 +21,9 @@ def test_counts(resolved):
     assert len(headers) == 3
     assert by["SM_EH_DoorGlass_A"] == 3
     assert by["SM_EH_RoofGlass_A"] == 3
-    assert by["SM_EH_WallStoneReturn_A"] == 2
+    # the two returns, each trimmed where it butts into the arc
+    assert sum(1 for p in resolved["placements"] if p["id"].startswith("pav_a.wall.return.")) == 2
+    assert all(by[c] == 1 for c in by if c.startswith("SM_EH_WallStoneReturn_A_Fit"))
     rafters = sum(n for c, n in by.items() if c.startswith("SM_EH_Rafter4x6"))
     assert rafters == 4 + 3 + 23  # hips, midspans, cone at 7.5 degrees over 180
     assert "SM_EH_AW_HandednessMarker" in names

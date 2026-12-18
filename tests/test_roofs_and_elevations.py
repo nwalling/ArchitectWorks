@@ -256,7 +256,12 @@ def test_trellis_on_the_glazed_sides(house, pav, n_cols, n_sides):
         vid = b["id"].rsplit(".v", 1)[1]
         col = np.array(house["points"][f"{pav}.v{vid}"])
         reach = np.hypot(*(v[:, :2] - col).T).max()
-        assert reach == pytest.approx((3 + 4 / 12) * FT, abs=0.03)  # to the outside of the bracket
+        if b["id"] in house["derived"]["fit"]["cuts"]:
+            # where it meets the next pavilion's trellis it stops on the line
+            # midway between them; where a flat roof runs over it, at the roof
+            assert reach < (3 + 4 / 12) * FT + 0.03
+        else:
+            assert reach == pytest.approx((3 + 4 / 12) * FT, abs=0.03)  # to the outside of the bracket
         assert np.hypot(*(v[:, :2].mean(axis=0) - centre)) > np.hypot(*(col - centre))  # outward
     v = _world_verts(house, slats[0])
     assert v[:, 2].min() == pytest.approx(header_bottom + 4 * IN, abs=1e-4)  # on top of the brackets

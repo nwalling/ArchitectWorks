@@ -9,6 +9,7 @@ from architectworks import __version__
 from architectworks.geom import mesh as g
 from architectworks.geom.xform import frame, rotation_z, matmul, translation
 from architectworks.resolve.checks import run_spec_checks
+from architectworks.resolve.clean import fit_pieces
 from architectworks.resolve.model import CATEGORIES, Model, Placement
 from architectworks.resolve.elements import expand_flue, expand_link, expand_member, expand_round_mass, expand_stone_ring
 from architectworks.resolve.floors import build_floors
@@ -62,6 +63,8 @@ def resolve(spec: BuildingSpec, *, marker: bool = True) -> dict[str, Any]:
         model.points[name] = (to_metres(cp.at[0]), to_metres(cp.at[1]))
     for el in sorted(spec.elements, key=lambda e: ORDER.get(e.pattern, 0)):
         EXPANDERS[el.pattern](spec, el, model)
+    # where elements meet, cut the pieces to fit round one another
+    fit_pieces(model, {el.id: model.points[el.id] for el in spec.elements if el.pattern == "radial_pavilion"})
     build_floors(spec, model)
     site = resolve_site(spec, model.footprints, model.points)
 
