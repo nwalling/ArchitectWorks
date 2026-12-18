@@ -734,6 +734,9 @@ SITE_SHOTS = {
     # from above the north side, over the roofs and down to the sea (due
     # south at the Big Sur site, 300-400 m off): aimed 150 m past the house
     "site-ocean": ((-0.6, -0.8), 1.5, 24.0, -40.0, 24, 150.0),
+    # standing in the garden on the south side, where the pad is widest:
+    # the beds in front, the house behind them
+    "site-garden": ((0.6, 0.8), 0.78, 1.5, 1.0, 24),
 }
 
 

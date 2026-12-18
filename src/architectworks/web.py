@@ -334,7 +334,7 @@ def bundle_viewer(dest: Path, log=print) -> None:
 
 # ---- viewpoints ------------------------------------------------------------------
 
-OUTSIDE = {"site-southwest": "South-west", "site-northwest": "North-west approach", "site-ocean": "Toward the Pacific", "site-aerial": "From the air"}
+OUTSIDE = {"site-southwest": "South-west", "site-northwest": "North-west approach", "site-ocean": "Toward the Pacific", "site-aerial": "From the air", "site-garden": "In the garden"}
 
 
 def viewpoints(spec, resolved: dict, cameras: dict) -> list[dict]:

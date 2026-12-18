@@ -240,6 +240,12 @@ The owner's direction, once there were renders to argue with: the stone is river
   Each is written as a model file shaped like Poly Haven's, with a fine copy for the renders and a coarse one for the browser, so planting and the web explorer treat it like any other.
 - **Where they grow.** Round the house they are planted in drifts (`drift`) in beds on the graded pad (`garden: true`; nothing wild may grow on the pad). Beyond the beds, the same plants grow where the aerial photographs say they would: yuccas on the chaparral, buckwheat on the open bluff, dudleyas on the rock. Low plants are never moved out of a camera's line of sight: a 3 cm stonecrop has yet to block anybody's view of anything.
 
+| In the garden, on the south side | Inside the south pavilion |
+| --- | --- |
+| ![Dudleyas, stonecrop and buckwheat in drifts in front of the glazed pavilions](docs/site/bigsur-garden.jpg) | ![Cream plaster on the curved stone wall, redwood rafters and boards overhead, a river-rock pier](docs/site/inside-south-pavilion.jpg) |
+
+The garden view is a site camera like the others (`site-garden`; *In the garden* in the web explorer). The inside view is lit only by the sky through the glass, since nobody has drawn the lamps yet, and the plaster is a good deal creamier with the lights on.
+
 ## Phase 0 status
 
 Phase 0 proves the back half: a hand-written spec, through Blender, into Unreal. The gate is *the pavilion measures right in Unreal, faces the right way and has collision*.
