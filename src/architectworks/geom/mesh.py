@@ -105,6 +105,33 @@ def face_normal(mesh: Mesh, face: Sequence[int]) -> Vec3:
     return (nx, ny, nz)
 
 
+def lined(mesh: Mesh, inside: Callable[[list[Vec3], Vec3], bool], index: int = 1) -> Mesh:
+    """A copy with the faces that ``inside`` picks (from their vertices and
+    outward normal) on material slot ``index``: a wall's room side, a roof's
+    underside."""
+    fm = list(mesh.face_mat or [0] * len(mesh.faces))
+    for i, f in enumerate(mesh.faces):
+        if inside([mesh.verts[j] for j in f], face_normal(mesh, f)):
+            fm[i] = index
+    return Mesh(list(mesh.verts), list(mesh.faces), fm)
+
+
+def on_radius(r: float, tol: float = 1e-5) -> Callable[[list[Vec3], Vec3], bool]:
+    """Faces lying on the cylinder of radius ``r`` round the local Z axis."""
+    return lambda pts, n: all(abs(math.hypot(p[0], p[1]) - r) < tol for p in pts)
+
+
+def on_y(y: float, tol: float = 1e-6) -> Callable[[list[Vec3], Vec3], bool]:
+    """Faces lying in the plane y = ``y`` (a box wall's side)."""
+    return lambda pts, n: all(abs(p[1] - y) < tol for p in pts)
+
+
+def facing_down(limit: float = -0.5) -> Callable[[list[Vec3], Vec3], bool]:
+    """Faces whose outward normal points down more steeply than ``limit``
+    (its z over its length): a roof's underside, its soffits."""
+    return lambda pts, n: n[2] < limit * math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+
+
 def volume(mesh: Mesh) -> float:
     """Signed enclosed volume (divergence theorem, fan per face)."""
     total = 0.0

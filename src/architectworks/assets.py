@@ -30,11 +30,12 @@ WEB_HDRI_RESOLUTION = "1k"
 
 def wanted(spec: BuildingSpec) -> dict[str, list]:
     mats = [m for m in spec.types.materials.values() if m.texture]
-    textures = sorted({(m.texture.polyhaven, m.texture.resolution) for m in mats})
-    relief = sorted({m.texture.polyhaven for m in mats if m.texture.relief is not None})
+    textures = sorted({(m.texture.polyhaven, m.texture.resolution) for m in mats if m.texture.polyhaven})
+    generated = sorted({(m.texture.generated, m.texture.resolution) for m in mats if m.texture.generated})
+    relief = sorted({m.texture.asset for m in mats if m.texture.relief is not None})
     models = sorted({p.polyhaven for p in spec.site.planting}) if spec.site else []
     hdris = sorted({(spec.site.sky.hdri, spec.site.sky.resolution)}) if spec.site and spec.site.sky else []
-    return {"textures": textures, "relief": relief, "models": models, "hdris": hdris}
+    return {"textures": textures, "generated": generated, "relief": relief, "models": models, "hdris": hdris}
 
 
 def hdri_sun(path: Path) -> dict[str, float] | None:
@@ -132,6 +133,10 @@ def fetch(spec: BuildingSpec, root: Path, log=print) -> dict[str, Any]:
             total += _download(f["url"], f["md5"], dest, log)
             entry["maps"][short] = str(dest.relative_to(root))
         index["textures"][asset] = entry
+    from architectworks import texgen
+
+    for asset, res in want["generated"]:
+        index["textures"][asset] = texgen.write(asset, root, res, log)
     index["hdris"] = {}
     for asset, res in want["hdris"]:
         files = _get_json(f"{API}/files/{asset}")
@@ -179,16 +184,16 @@ def resolved_assets(spec: BuildingSpec, root: Path) -> dict[str, Any] | None:
     mats = {}
     for m in spec.types.materials.values():
         t = m.texture
-        if t is None or t.polyhaven not in idx["textures"]:
+        if t is None or t.asset not in idx["textures"]:
             continue
-        e = idx["textures"][t.polyhaven]
+        e = idx["textures"][t.asset]
         maps = {k: str((root / v).resolve()) for k, v in e["maps"].items() if (root / v).exists()}
         if "diff" not in maps:
             continue
         dims = e.get("dimensions_mm") or [1000, 1000]
         tile = to_metres(t.tile) if t.tile is not None else float(dims[0]) / 1000.0
         relief = to_metres(t.relief) if t.relief is not None else None
-        mats[m.unreal] = {"asset": t.polyhaven, "maps": maps, "tile_m": tile, "tint": t.tint, "value": t.value, "macro": t.macro, "relief_m": relief}
+        mats[m.unreal] = {"asset": t.asset, "maps": maps, "tile_m": tile, "tint": t.tint, "value": t.value, "macro": t.macro, "relief_m": relief}
     models = {k: str((root / v["blend"]).resolve()) for k, v in idx["models"].items() if (root / v["blend"]).exists()}
     sky = None
     if spec.site and spec.site.sky and spec.site.sky.hdri in idx.get("hdris", {}):

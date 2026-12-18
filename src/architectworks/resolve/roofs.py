@@ -91,8 +91,12 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
         raise ValueError(f"{el.id}: nothing is left of the flat roof after trimming")
     mesh = g.merge(extrude(p, z_top - thick, z_top) for p in parts)
     mat, nanite = _material(spec, el.type)
+    t = spec.types.components[el.type]
+    lining = spec.types.materials[t.lining].unreal if t.lining else None
+    if lining:  # the underside: the ceiling
+        mesh = g.lined(mesh, g.facing_down())
     src = src_dict(el.src, type=el.type)
-    name = model.unique(f"{prefix}_{camel(el.id)}", "Roof", mesh, mat, [], nanite, src)
+    name = model.unique(f"{prefix}_{camel(el.id)}", "Roof", mesh, mat, [], nanite, src, lining=lining)
     model.place(Placement(f"{el.id}.roof", name, "Roof", translation((0.0, 0.0, 0.0)), el.id, el.src.basis, el.src.confidence, src))
     area = sum(p.area for p in parts)
     model.derived.setdefault("flat_roofs", {})[el.id] = {

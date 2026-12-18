@@ -1,0 +1,240 @@
+"""Texture sets made here rather than downloaded, for surfaces no photo
+library has: written in the same shape as a Poly Haven set (colour, OpenGL
+normal, roughness, AO/roughness/metal, height), so everything downstream
+treats them alike.
+
+``big_sur_river_rock``: a wall of rounded river cobbles set in mortar, the
+way the Big Sur River leaves them. The river drains the Santa Lucia Range,
+so its stones are mostly granite and granodiorite (pale grey, peppered with
+dark mica), with banded grey gneiss and schist, white marble and quartzite,
+some buff sandstone and greywacke, and the odd rust-stained one. Each tile
+repeats without a seam.
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+VERSION = 2
+
+# (weight, sRGB base colour, speckle: dark grains, light grains, banding)
+BIG_SUR_RIVER_ROCK = [
+    (0.32, (0.68, 0.67, 0.64), 0.10, 0.16, 0.0),  # granite / granodiorite
+    (0.18, (0.58, 0.56, 0.53), 0.07, 0.10, 0.0),  # warm grey granite
+    (0.14, (0.68, 0.62, 0.52), 0.03, 0.05, 0.0),  # buff sandstone
+    (0.10, (0.80, 0.78, 0.73), 0.01, 0.03, 0.0),  # marble, quartzite
+    (0.13, (0.42, 0.42, 0.41), 0.04, 0.07, 0.45),  # gneiss, schist
+    (0.08, (0.52, 0.52, 0.48), 0.03, 0.05, 0.0),  # greywacke
+    (0.05, (0.58, 0.50, 0.41), 0.02, 0.04, 0.0),  # rust-stained
+]
+MORTAR = (0.69, 0.66, 0.60)
+
+
+def noise(shape: tuple[int, int], scale_px: float, rng) -> np.ndarray:
+    """Tileable smooth noise (white noise low-passed in frequency space),
+    zero mean, unit standard deviation."""
+    h, w = shape
+    f = np.fft.rfft2(rng.standard_normal(shape))
+    fy = np.fft.fftfreq(h)[:, None]
+    fx = np.fft.rfftfreq(w)[None, :]
+    f *= np.exp(-((fx**2 + fy**2) * (math.pi * scale_px) ** 2) / 2)
+    n = np.fft.irfft2(f, s=shape)
+    return (n - n.mean()) / (n.std() + 1e-12)
+
+
+def blur(a: np.ndarray, sigma_px: float) -> np.ndarray:
+    """Gaussian blur that wraps round the tile's edges."""
+    h, w = a.shape
+    fy = np.fft.fftfreq(h)[:, None]
+    fx = np.fft.rfftfreq(w)[None, :]
+    return np.fft.irfft2(np.fft.rfft2(a) * np.exp(-2 * (math.pi * sigma_px) ** 2 * (fx**2 + fy**2)), s=a.shape)
+
+
+def _ellipse(px: int, cx: float, cy: float, a: float, b: float, th: float, grow: float = 0.0, wobble=None):
+    """Rows, columns (wrapped) and normalised radius of the pixels near an
+    ellipse centred at (cx, cy) in pixels."""
+    R = int(math.ceil(a + grow)) + 2
+    ys = np.arange(int(cy) - R, int(cy) + R + 1)
+    xs = np.arange(int(cx) - R, int(cx) + R + 1)
+    dy, dx = np.meshgrid(ys - cy, xs - cx, indexing="ij")
+    c, s = math.cos(th), math.sin(th)
+    u, v = dx * c + dy * s, -dx * s + dy * c
+    rho = np.sqrt((u / (a + grow)) ** 2 + (v / (b + grow)) ** 2)
+    if wobble is not None:  # a river stone is only roughly an ellipse
+        phi = np.arctan2(v / b, u / a)
+        rho = rho * (1.0 + sum(w * np.cos(k * phi + ph) for k, w, ph in wobble))
+    return ys % px, xs % px, rho
+
+
+def river_rock(px: int = 2048, tile_m: float = 1.6, seed: int = 11) -> dict[str, np.ndarray]:
+    """The maps of one tile, ``px`` square, ``tile_m`` wide: 'diff' (sRGB),
+    'nor' (OpenGL), 'rough', 'arm' (AO, roughness, metal), 'disp' (height,
+    0 at the deepest joint to 1 at the proudest stone), all floats 0..1.
+    'relief_m' is the height range in metres."""
+    rng = np.random.default_rng(seed)
+    m = tile_m / px
+    joint = 0.012 / m  # mortar between neighbours, at the least
+    # pack the stones, biggest first, into a coarse grid of who is where,
+    # then let each grow into the room round it, as a mason picks a stone
+    # to fit the gap
+    q = 4
+    g = px // q
+    owner = np.full((g, g), -1, np.int32)
+    stones: list[list] = []
+
+    def fits(i, cx, cy, a, b, th, wob) -> bool:
+        ys, xs, rho = _ellipse(g, cx / q, cy / q, a / q + joint / q, b / q + joint / q, th, 0.0, wob)
+        sub = owner[np.ix_(ys, xs)]
+        return not ((rho <= 1.0) & (sub >= 0) & (sub != i)).any()
+
+    def claim(i, cx, cy, a, b, th, wob) -> None:
+        owner[owner == i] = -1
+        ys, xs, rho = _ellipse(g, cx / q, cy / q, a / q + joint / (2 * q), b / q + joint / (2 * q), th, 0.0, wob)
+        sub = owner[np.ix_(ys, xs)]
+        sub[(rho <= 1.0) & (sub < 0)] = i
+        owner[np.ix_(ys, xs)] = sub
+
+    for a_m in np.linspace(0.14, 0.03, 23):
+        for _ in range(int(320 * (0.14 / a_m))):
+            a = a_m * rng.uniform(0.85, 1.15) / m
+            b = a / rng.uniform(1.05, 1.7)
+            th = rng.normal(0.0, 0.35)  # long sides lie roughly level, as laid
+            wob = [(k, rng.uniform(0.0, {2: 0.07, 3: 0.04, 5: 0.015}[k]), rng.uniform(0, 2 * math.pi)) for k in (2, 3, 5)]
+            cx, cy = rng.uniform(0, px), rng.uniform(0, px)
+            if fits(len(stones), cx, cy, a, b, th, wob):
+                stones.append([cx, cy, a, b, th, wob])
+                claim(len(stones) - 1, cx, cy, a, b, th, wob)
+    for _ in range(3):
+        for i, st in enumerate(stones):
+            cx, cy, a, b, th, wob = st
+            for k in (1.12, 1.05):
+                if fits(i, cx, cy, a * k, b * k, th, wob):
+                    st[2], st[3] = a * k, b * k
+                    claim(i, *st)
+                    break
+    weights = np.array([p[0] for p in BIG_SUR_RIVER_ROCK])
+    kinds = rng.choice(len(BIG_SUR_RIVER_ROCK), len(stones), p=weights / weights.sum())
+
+    # every pixel belongs to the stone it is nearest, measured in that
+    # stone's own shape (so a big stone claims more); the joints run along
+    # the borders, and an opening rounds each stone's corners off
+    import cv2
+
+    best = np.full((px, px), np.inf)
+    ident = np.full((px, px), -1, np.int32)
+    for i, (cx, cy, a, b, th, wob) in enumerate(stones):
+        ys, xs, rho = _ellipse(px, cx, cy, a * 2.2, b * 2.2, th, 0.0, wob)
+        rho = rho * 2.2
+        sub_b, sub_i = best[np.ix_(ys, xs)], ident[np.ix_(ys, xs)]
+        take = rho < sub_b
+        sub_b[take], sub_i[take] = rho[take], i
+        best[np.ix_(ys, xs)], ident[np.ix_(ys, xs)] = sub_b, sub_i
+    P = int(0.12 / m)
+    lab = np.pad(ident, P, mode="wrap")
+    edge = np.zeros(lab.shape, bool)
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        edge |= lab != np.roll(np.roll(lab, dy, 0), dx, 1)
+    edge |= lab < 0
+    dist = cv2.distanceTransform((~edge).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    half = (joint / 2) * (1.0 + 0.15 * np.pad(noise((px, px), 60.0, rng), P, mode="wrap"))
+    mask = (dist > half).astype(np.uint8)
+    r_open = max(1, int(0.045 / m))
+    disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r_open + 1, 2 * r_open + 1))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, disk)
+    inner = cv2.distanceTransform(mask, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)[P:-P, P:-P] * m  # metres in from the joint
+    ident = np.where(mask[P:-P, P:-P] > 0, ident, -1)
+    # a cobble's face: rounded shoulders over the first few centimetres, then
+    # nearly flat; bigger stones stand prouder of the mortar
+    size = np.array([min(s_[2], s_[3]) for s_ in stones]) * m
+    proud = np.minimum(0.04, 0.3 * size)[np.clip(ident, 0, None)]
+    shoulder = np.maximum(0.03, 0.7 * size)[np.clip(ident, 0, None)]
+    t = np.clip(inner / shoulder, 0, 1)
+    height = blur(np.where(ident >= 0, proud * np.sqrt(1 - (1 - t) ** 2), 0.0) / m, 0.0015 / m)
+    stone = ident >= 0
+    # mortar: struck back from the faces, with a fillet against each stone and sand in it
+    mortar = blur(height, 0.012 / m) * 0.45 + noise((px, px), 1.5, rng) * 0.0008 / m
+    height = np.where(stone, np.maximum(height, mortar), mortar)
+    lo, hi = float(height.min()), float(height.max())
+    disp = (height - lo) / (hi - lo)
+
+    # colour
+    base = np.array([BIG_SUR_RIVER_ROCK[k][1] for k in kinds])
+    base = base * rng.uniform(0.88, 1.1, (len(stones), 1)) + rng.normal(0, 0.006, (len(stones), 3))
+    col = np.empty((px, px, 3))
+    col[:] = MORTAR
+    col *= (1.0 + 0.06 * noise((px, px), 3.0, rng) + 0.05 * noise((px, px), 60.0, rng))[..., None]
+    idx = np.clip(ident, 0, None)
+    stone_rgb = base[idx]
+    fine = noise((px, px), 0.8, rng)
+    fine2 = noise((px, px), 1.2, rng)
+    dark = np.array([BIG_SUR_RIVER_ROCK[k][2] for k in kinds])[idx]
+    light = np.array([BIG_SUR_RIVER_ROCK[k][3] for k in kinds])[idx]
+    band = np.array([BIG_SUR_RIVER_ROCK[k][4] for k in kinds])[idx]
+    # granite's grains: dark mica and white feldspar, a millimetre or two across
+    stone_rgb = np.where((fine > _quantile_z(1 - dark))[..., None], stone_rgb * 0.35, stone_rgb)
+    stone_rgb = np.where((fine2 > _quantile_z(1 - light))[..., None], stone_rgb * 0.55 + 0.42, stone_rgb)
+    # gneiss: light and dark bands across the stone
+    th_s = np.array([s[4] for s in stones])[idx] + 0.9
+    yy, xx = np.mgrid[0:px, 0:px]
+    bands = np.sin((xx * np.cos(th_s) + yy * np.sin(th_s)) * m * 2 * math.pi / 0.012 + 3 * noise((px, px), 25, rng))
+    stone_rgb *= (1.0 + 0.16 * band * bands)[..., None]
+    # weathering: a broad mottle, and a little darker toward the shoulders
+    stone_rgb *= (1.0 + 0.035 * noise((px, px), 40.0, rng))[..., None]
+    col = np.where(stone[..., None], stone_rgb, col)
+    ao = np.clip(1.0 - 3.2 * np.clip(blur(height, 0.02 / m) - height, 0, None) / (hi - lo), 0.25, 1.0)
+    col = np.clip(col * (0.78 + 0.22 * ao)[..., None], 0, 1)
+
+    rough = np.where(stone, 0.62 + 0.06 * fine, 0.93)
+    rough = np.clip(rough, 0, 1)
+    # normal from the height, in metres per metre, wrapped
+    dhx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) / 2.0
+    dhy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) / 2.0
+    n = np.stack([-dhx, dhy, np.ones_like(height)], -1)  # OpenGL: image rows run down, v runs up
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    arm = np.stack([ao, rough, np.zeros_like(rough)], -1)
+    return {"diff": col, "nor": n * 0.5 + 0.5, "rough": rough, "arm": arm, "disp": disp, "relief_m": (hi - lo) * m, "stones": len(stones)}
+
+
+def _quantile_z(p):
+    """The value a unit normal exceeds with probability 1 - p (approximate
+    inverse CDF), elementwise."""
+    p = np.clip(np.asarray(p, float), 1e-4, 1 - 1e-4)
+    t = np.sqrt(-2 * np.log(np.where(p < 0.5, p, 1 - p)))
+    z = t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t**3)
+    return np.where(p < 0.5, -z, z)
+
+
+GENERATED = {"big_sur_river_rock": {"make": river_rock, "tile_m": 1.6, "note": "rounded Big Sur River cobbles in mortar"}}
+
+
+def write(asset: str, root: Path, resolution: str = "2k", log=print) -> dict:
+    """Make the set if it is missing or out of date; return its index entry
+    (paths relative to ``root``), like a downloaded set's."""
+    import json
+
+    import cv2
+
+    g = GENERATED[asset]
+    px = {"1k": 1024, "2k": 2048, "4k": 4096}[resolution]
+    d = root / "textures" / asset
+    stamp = {"version": VERSION, "px": px, "tile_m": g["tile_m"]}
+    files = {k: d / f"{asset}_{k}_{resolution}.{'png' if k in ('nor', 'disp') else 'jpg'}" for k in ("diff", "nor", "rough", "arm", "disp")}
+    stamp_path = d / "made.json"
+    if not (stamp_path.exists() and json.loads(stamp_path.read_text()) == stamp and all(f.exists() for f in files.values())):
+        log(f"  texture {asset} ({resolution}, made here: {g['note']})")
+        maps = g["make"](px=px, tile_m=g["tile_m"])
+        d.mkdir(parents=True, exist_ok=True)
+        for k, f in files.items():
+            a = maps[k]
+            if a.ndim == 3:
+                a = a[..., ::-1]  # OpenCV writes BGR
+            if k in ("nor", "disp"):
+                cv2.imwrite(str(f), np.round(np.clip(a, 0, 1) * 65535).astype(np.uint16))
+            else:
+                cv2.imwrite(str(f), np.round(np.clip(a, 0, 1) * 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 92])
+        stamp_path.write_text(json.dumps(stamp) + "\n")
+    tile_mm = round(g["tile_m"] * 1000)
+    return {"dimensions_mm": [tile_mm, tile_mm], "resolution": resolution, "generated": True, "maps": {k: str(f.relative_to(root)) for k, f in files.items()}}

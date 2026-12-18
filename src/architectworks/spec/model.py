@@ -72,16 +72,28 @@ class ControlPoint(Strict):
 
 
 class TextureRef(Strict):
-    """A photographic texture set (colour, normal, roughness) from Poly Haven,
-    which publishes its assets CC0."""
+    """A texture set (colour, normal, roughness): photographic, from Poly
+    Haven, which publishes its assets CC0; or made here (architectworks.texgen)
+    for a surface no photo library has."""
 
-    polyhaven: str = Field(pattern=r"^[a-z0-9_]+$", description="asset id on polyhaven.com")
+    polyhaven: str | None = Field(None, pattern=r"^[a-z0-9_]+$", description="asset id on polyhaven.com")
+    generated: Literal["big_sur_river_rock"] | None = Field(None, description="a set made by `aw assets` instead of downloaded")
     tile: Length | None = Field(None, description="real-world width of one repeat; default: the asset's own")
     resolution: Literal["1k", "2k", "4k"] = "2k"
     tint: float = Field(0.0, ge=0.0, le=1.0, description="how far to pull the texture's hue toward the material colour")
     value: float = Field(1.0, gt=0.0, le=2.0, description="brightness multiplier on the texture's colour")
     macro: bool = Field(False, description="add large-scale variation, for ground that would otherwise show its repeat")
     relief: Length | None = Field(None, description="depth of the surface relief, drawn from the set's displacement map as bump (e.g. rubble joints)")
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "TextureRef":
+        if (self.polyhaven is None) == (self.generated is None):
+            raise ValueError("a texture is either polyhaven: <id> or generated: <id>")
+        return self
+
+    @property
+    def asset(self) -> str:
+        return self.polyhaven or self.generated
 
 
 class Material(Strict):
@@ -116,6 +128,7 @@ class ComponentType(Strict):
     section: tuple[Length, Length] | None = Field(None, description="width, depth")
     thickness: Length | None = None
     facing: Length | None = Field(None, description="walls: masonry facing outside the dimensioned face")
+    lining: str | None = Field(None, description="material of the inside face: a wall's room side (plaster), a roof's underside (the ceiling)")
     rise: Length | None = None
     diameter: Length | None = Field(None, description="flues: pipe diameter")
     cap_diameter: Length | None = Field(None, description="flues: diameter of the ball cap")
@@ -631,6 +644,8 @@ class BuildingSpec(Strict):
         for name, c in comps.items():
             if c.material not in mats:
                 errors.append(f"types.components.{name}: unknown material {c.material!r}")
+            if c.lining is not None and c.lining not in mats:
+                errors.append(f"types.components.{name}: unknown lining material {c.lining!r}")
             if c.profile and c.profile not in profs:
                 errors.append(f"types.components.{name}: unknown profile {c.profile!r}")
             src_ok(c.src, f"types.components.{name}")

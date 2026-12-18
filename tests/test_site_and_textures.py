@@ -99,7 +99,9 @@ def test_curved_walls_wrap(house):
 def test_spec_names_textures_and_plants(spec):
     want = assets.wanted(spec)
     ids = {t for t, _ in want["textures"]}
-    assert {"stone_wall", "roof_slates_02", "withered_grass", "rough_wood"} <= ids
+    assert {"roof_slates_02", "withered_grass", "sapele_veneer", "white_stucco"} <= ids
+    # the river rock is made here, not downloaded
+    assert ("big_sur_river_rock", "2k") in want["generated"] and "big_sur_river_rock" not in ids
     assert "island_tree_01" in want["models"] and "fir_tree_01" in want["models"]
 
 
@@ -116,15 +118,37 @@ def test_download_checks_the_md5(tmp_path):
 
 
 def test_resolved_assets_reads_the_index(spec, tmp_path):
-    (tmp_path / "textures" / "stone_wall").mkdir(parents=True)
+    (tmp_path / "textures" / "roof_slates_02").mkdir(parents=True)
     for m in ("diff", "nor", "rough"):
-        (tmp_path / "textures" / "stone_wall" / f"stone_wall_{m}_2k.jpg").write_bytes(b"jpg")
-    idx = {"textures": {"stone_wall": {"dimensions_mm": [2000, 2000], "resolution": "2k", "maps": {m: f"textures/stone_wall/stone_wall_{m}_2k.jpg" for m in ("diff", "nor", "rough")}}}, "models": {}}
+        (tmp_path / "textures" / "roof_slates_02" / f"roof_slates_02_{m}_2k.jpg").write_bytes(b"jpg")
+    idx = {"textures": {"roof_slates_02": {"dimensions_mm": [2000, 2000], "resolution": "2k", "maps": {m: f"textures/roof_slates_02/roof_slates_02_{m}_2k.jpg" for m in ("diff", "nor", "rough")}}}, "models": {}}
     (tmp_path / "index.json").write_text(json.dumps(idx))
     found = assets.resolved_assets(spec, tmp_path)
-    assert list(found["materials"]) == ["M_StoneNative"]
-    assert found["materials"]["M_StoneNative"]["tile_m"] == pytest.approx(2.0)
+    assert list(found["materials"]) == ["M_ShingleComposition"]
+    assert found["materials"]["M_ShingleComposition"]["tile_m"] == pytest.approx(2.0)
     assert assets.resolved_assets(spec, tmp_path / "nothing") is None
+
+
+def test_river_rock_is_made_here_and_tiles(spec, tmp_path):
+    """The river rock set is generated (no photo library has rounded Big Sur
+    cobbles in mortar), written like a downloaded set, and repeats without
+    a seam: its edges match the opposite edges as well as neighbouring rows do."""
+    from architectworks import texgen
+
+    m = texgen.river_rock(px=256, tile_m=1.6, seed=3)
+    h = m["disp"]
+    inner = np.abs(np.diff(h, axis=0)).mean()
+    assert np.abs(h[0] - h[-1]).mean() < 2.5 * inner and np.abs(h[:, 0] - h[:, -1]).mean() < 2.5 * inner
+    assert 0.6 < (h > 0.2).mean() < 0.95  # mostly stone, with mortar between
+    assert 0.02 < m["relief_m"] < 0.06
+    entry = texgen.write("big_sur_river_rock", tmp_path, "1k", lambda *_: None)
+    assert set(entry["maps"]) == {"diff", "nor", "rough", "arm", "disp"}
+    assert all((tmp_path / v).exists() for v in entry["maps"].values())
+    assert entry["dimensions_mm"] == [1600, 1600]
+    (tmp_path / "index.json").write_text(json.dumps({"textures": {"big_sur_river_rock": entry}, "models": {}}))
+    found = assets.resolved_assets(spec, tmp_path)
+    assert found["materials"]["M_StoneNative"]["asset"] == "big_sur_river_rock"
+    assert found["materials"]["M_StoneNative"]["tile_m"] == pytest.approx(1.6)
 
 
 @pytest.fixture(scope="module")

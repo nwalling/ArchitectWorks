@@ -33,6 +33,13 @@ class Component:
     nanite: bool
     source: dict[str, Any]
     uv: str = "box"  # box | cylinder | cone: see geom.mesh.radial_uvs
+    lining: str | None = None  # Unreal material of the faces on slot 1 (the inside)
+
+    @property
+    def material_slots(self) -> list[str]:
+        if self.lining is not None and 1 in (self.mesh.face_mat or []):
+            return [self.material, self.lining]
+        return [self.material]
 
     def uvs(self) -> list:
         return box_uvs(self.mesh) if self.uv == "box" else radial_uvs(self.mesh, self.uv)
@@ -42,7 +49,7 @@ class Component:
         return {
             "name": self.name,
             "category": self.category,
-            "material_slots": [self.material],
+            "material_slots": self.material_slots,
             "nanite": self.nanite,
             "mesh": {**self.mesh.to_json(), "uv": [[[round(u, 6) + 0.0, round(v, 6) + 0.0] for u, v in f] for f in self.uvs()], "uv_mode": self.uv},
             "collision": [c.to_json() for c in self.collision],
@@ -127,7 +134,7 @@ class Model:
             if not is_convex(hull):
                 raise ValueError(f"{name}: collision piece {i} is not convex")
 
-    def shared(self, prefix: str, base: str, category: str, mesh: Mesh, material: str, collision: list[Mesh], nanite: bool, source: dict, uv: str = "box") -> str:
+    def shared(self, prefix: str, base: str, category: str, mesh: Mesh, material: str, collision: list[Mesh], nanite: bool, source: dict, uv: str = "box", lining: str | None = None) -> str:
         """Register geometry that many placements may share. Identical
         geometry under the same base name reuses one component; different
         geometry gets the next variant letter (_A, _B, ...)."""
@@ -139,14 +146,14 @@ class Model:
         name = f"{prefix}_{base}_{string.ascii_uppercase[len(variants)]}"
         self._validate(name, mesh, collision)
         variants.append((name, fp))
-        self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv)
+        self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv, lining)
         return name
 
-    def unique(self, name: str, category: str, mesh: Mesh, material: str, collision: list[Mesh], nanite: bool, source: dict, uv: str = "box") -> str:
+    def unique(self, name: str, category: str, mesh: Mesh, material: str, collision: list[Mesh], nanite: bool, source: dict, uv: str = "box", lining: str | None = None) -> str:
         if name in self.components:
             raise ValueError(f"component {name} defined twice")
         self._validate(name, mesh, collision)
-        self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv)
+        self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv, lining)
         return name
 
     def place(self, placement: Placement) -> None:

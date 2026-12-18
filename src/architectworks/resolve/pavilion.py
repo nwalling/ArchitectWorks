@@ -119,6 +119,9 @@ class Ctx:
         m = self.spec.types.materials[t.material]
         return m.unreal, not m.translucent
 
+    def lining(self, t: ComponentType) -> str | None:
+        return self.spec.types.materials[t.lining].unreal if t.lining else None
+
     def tsrc(self, name: str) -> dict:
         return src_dict(self.spec.types.components[name].src, type=name)
 
@@ -252,11 +255,13 @@ def _stone_arcs(c: Ctx, arcs, col_outer: float) -> list[float]:
         tops.append(z_m)
         seg = segments_for(a1 - a0, a.segments_per_90)
         mesh = g.annular_sector(R_in, R_out, a0, a1, seg, 0.0, z_m)
+        if wall_t.lining:  # the room side
+            mesh = g.lined(mesh, g.on_radius(R_in))
         per = max(1, round(seg / max(1, round((a1 - a0) / 15.0))))
         hulls = [g.annular_sector(R_in, R_out, a0 + (a1 - a0) * j / seg, a0 + (a1 - a0) * min(j + per, seg) / seg, 1, 0.0, z_m) for j in range(0, seg, per)]
         mat, nanite = c.material(wall_t)
         suffix = "" if len(arcs) == 1 else str(i)
-        name = model.unique(f"{c.prefix}_{camel(el.id)}_WallStoneArc{suffix}", "Envelope", mesh, mat, hulls if wall_t.collision else [], nanite, c.tsrc(a.type), uv="cylinder")
+        name = model.unique(f"{c.prefix}_{camel(el.id)}_WallStoneArc{suffix}", "Envelope", mesh, mat, hulls if wall_t.collision else [], nanite, c.tsrc(a.type), uv="cylinder", lining=c.lining(wall_t))
         ws = a.src or wall_t.src
         c.place(f"wall.arc{suffix}", name, rotation_z(0.0), ws.basis, ws.confidence, src_dict(ws, type=a.type))
         model.points[f"{el.id}.arc{i}.start"] = c.world_xy(g.polar(r_mid, a0))
@@ -278,7 +283,10 @@ def _returns(c: Ctx, a: StoneArcSpec, a0: float, a1: float, R_in: float, t_w: fl
         if L_ret <= 0:
             continue
         ret_mesh = g.box(0.0, L_ret, -t_w / 2, t_w / 2, 0.0, z_m)
-        ret_name = model.shared(c.prefix, camel(a.type) + "Return", "Envelope", ret_mesh, mat, [ret_mesh] if wall_t.collision else [], nanite, c.tsrc(a.type))
+        hull = ret_mesh
+        if wall_t.lining:  # the side facing into the arc's room: +y at the start, -y at the end
+            ret_mesh = g.lined(ret_mesh, g.on_y(sgn * t_w / 2))
+        ret_name = model.shared(c.prefix, camel(a.type) + "Return", "Envelope", ret_mesh, mat, [hull] if wall_t.collision else [], nanite, c.tsrc(a.type), lining=c.lining(wall_t))
         u = g.polar(1.0, ang)
         tang = (-u[1], u[0], 0.0)
         origin = g.add(g.scale(u, r1), g.scale(tang, sgn * t_w / 2))
@@ -461,9 +469,12 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
         for i in range(0, len(sections) - 1, 2):
             cone_hulls.append(g.loft([sections[i], sections[min(i + 2, len(sections) - 1)]]))
     mat, nanite = c.material(sh_t)
+    cone_mesh = g.merge(cone_meshes)
+    if sh_t.lining:  # the underside: the ceiling inside, the soffit under the eaves
+        cone_mesh = g.lined(cone_mesh, g.facing_down())
     cone_name = model.unique(
-        f"{c.prefix}_{camel(eid)}_RoofConical", "Roof", g.merge(cone_meshes), mat, [h for h in cone_hulls if g.is_convex(h, 1e-6)] if sh_t.collision else [], nanite, c.tsrc(roof.conical.type)
-    , uv="cone")
+        f"{c.prefix}_{camel(eid)}_RoofConical", "Roof", cone_mesh, mat, [h for h in cone_hulls if g.is_convex(h, 1e-6)] if sh_t.collision else [], nanite, c.tsrc(roof.conical.type)
+    , uv="cone", lining=c.lining(sh_t))
     cs = roof.conical.src
     c.place("roof_conical", cone_name, rotation_z(0.0), cs.basis, cs.confidence, src_dict(cs, type=roof.conical.type, note=f"slope {slope_basis}"))
 

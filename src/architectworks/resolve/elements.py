@@ -23,6 +23,11 @@ def _material(spec: BuildingSpec, type_name: str) -> tuple[str, bool]:
     return m.unreal, not m.translucent
 
 
+def _lining(spec: BuildingSpec, type_name: str) -> str | None:
+    t = spec.types.components[type_name]
+    return spec.types.materials[t.lining].unreal if t.lining else None
+
+
 def _center(spec: BuildingSpec, cp: str) -> tuple[float, float]:
     at = spec.control[cp].at
     return to_metres(at[0]), to_metres(at[1])
@@ -42,10 +47,12 @@ def expand_stone_ring(spec: BuildingSpec, el: StoneRing, model: Model) -> None:
         mesh = g.ring(R_out - t_w, R_out, 0.0, z_top, seg)
     else:
         mesh = g.annular_sector(R_out - t_w, R_out, a0, a1, seg, 0.0, z_top)
+    if t.lining:  # the room side
+        mesh = g.lined(mesh, g.on_radius(R_out - t_w))
     pieces = max(1, round((a1 - a0) / 15.0))
     hulls = [g.annular_sector(R_out - t_w, R_out, a0 + (a1 - a0) * i / pieces, a0 + (a1 - a0) * (i + 1) / pieces, 1, 0.0, z_top) for i in range(pieces)]
     mat, nanite = _material(spec, el.type)
-    name = model.unique(f"{prefix}_{camel(el.id)}_WallStone", "Envelope", mesh, mat, hulls if t.collision else [], nanite, src_dict(t.src, type=el.type), uv="cylinder")
+    name = model.unique(f"{prefix}_{camel(el.id)}_WallStone", "Envelope", mesh, mat, hulls if t.collision else [], nanite, src_dict(t.src, type=el.type), uv="cylinder", lining=_lining(spec, el.type))
     model.place(Placement(f"{el.id}.wall", name, "Envelope", translation((cx, cy, z_f)), el.id, el.src.basis, el.src.confidence, src_dict(el.src, type=el.type)))
     model.points[el.id] = (cx, cy)
     model.points[f"{el.id}.start"] = (cx + r_mid * math.cos(math.radians(a0)), cy + r_mid * math.sin(math.radians(a0)))
@@ -143,8 +150,15 @@ def expand_link(spec: BuildingSpec, el: Link, model: Model) -> None:
         model.place(Placement(f"{el.id}.header", hdr_name, "Structure", local, el.id, el.src.basis, el.src.confidence, src))
     else:
         th = to_metres(t.thickness)
-        wall = g.box(0.0, length, -th / 2, th / 2, 0.0, _z(spec, el.top) - z_f)
-        wall_name = model.shared(prefix, camel(el.type) + "Link", "Envelope", wall, mat, [wall] if t.collision else [], nanite, src_dict(t.src, type=el.type))
+        wall = hull = g.box(0.0, length, -th / 2, th / 2, 0.0, _z(spec, el.top) - z_f)
+        if t.lining:
+            # the room side is the one toward the middle of the house (the
+            # centres of its pavilions and rings): a link closes the outside
+            mids = [v for k, v in model.points.items() if "." not in k]
+            mx, my = sum(p[0] for p in mids) / len(mids), sum(p[1] for p in mids) / len(mids)
+            side = 1.0 if (mx - (x0 + x1) / 2) * y_axis[0] + (my - (y0 + y1) / 2) * y_axis[1] > 0 else -1.0
+            wall = g.lined(wall, g.on_y(side * th / 2))
+        wall_name = model.shared(prefix, camel(el.type) + "Link", "Envelope", wall, mat, [hull] if t.collision else [], nanite, src_dict(t.src, type=el.type), lining=_lining(spec, el.type))
         model.place(Placement(f"{el.id}.wall", wall_name, "Envelope", frame((x0, y0, z_f), d, y_axis, Z), el.id, el.src.basis, el.src.confidence, src))
     if el.lettered is not None:
         want = to_metres(el.lettered)

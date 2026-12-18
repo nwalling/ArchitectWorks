@@ -103,12 +103,14 @@ control:
 types:
   materials:
     concrete: {unreal: M_Concrete, color: "#9a968c", texture: {polyhaven: concrete_floor_worn_001}}
-    stone_native: {unreal: M_StoneNative, color: "#8a7560", pattern: rubble, texture: {polyhaven: stone_wall, relief: 1 1/2"}}
+    stone_native: {unreal: M_StoneNative, color: "#9a958b", pattern: rubble, texture: {generated: big_sur_river_rock, relief: 1 1/2"}}  # rounded river rock from Big Sur, laid in mortar (owner's direction)
     roofing_built_up: {unreal: M_RoofBuiltUp, color: "#5e5852", texture: {polyhaven: gravel}}
     ground_grass: {unreal: M_GroundGrass, color: "#c9a24a", texture: {polyhaven: withered_grass, macro: true, tint: 0.75, value: 0.65}}  # late-summer golden grass
     ground_site: {unreal: M_GroundSite, color: "#a08c5c", texture: {polyhaven: withered_grass}}  # coloured by the aerial photograph; the texture gives the grain
     flue_metal: {unreal: M_MetalFlue, color: "#a3a7aa", metallic: 1.0, roughness: 0.38}  # galvanised
-    redwood: {unreal: M_Redwood, color: "#8b4a32", texture: {polyhaven: rough_wood, tint: 0.45}}
+    redwood: {unreal: M_Redwood, color: "#7a3f2b", texture: {polyhaven: sapele_veneer, tint: 0.75, value: 0.36}}  # all the beams and wood are redwood (owner's direction): clear heart, oiled, straight grain
+    redwood_deck: {unreal: M_RedwoodDeck, color: "#7a3f2b", texture: {polyhaven: japanese_cedar_planks, tint: 0.7, value: 0.62, tile: 4'-0"}}  # the roof deck seen from below, the ceilings and soffits: redwood boards
+    plaster_cream: {unreal: M_PlasterCream, color: "#ebe2cd", texture: {polyhaven: white_stucco, tint: 0.85, value: 1.08}}  # inside face of the stone walls: light cream plaster (owner's direction)
     glass: {unreal: M_Glass, color: "#dae5e0", translucent: true, opacity: 0.25, transmission: 1.0, roughness: 0.0, ior: 1.52}  # low-e glazing: a little grey-green, about 70% through a pane
     steel: {unreal: M_SteelPainted, color: "#45484b", roughness: 0.42}
     door_frame_metal: {unreal: M_DoorFrame, color: "#3d3933", metallic: 1.0, roughness: 0.34}  # dark bronze anodised aluminium
@@ -166,6 +168,7 @@ types:
     wall_stone_tower:
       kind: wall
       thickness: 1'-0"
+      lining: plaster_cream
       material: stone_native
       src: {sheet: foundation, basis: measured, confidence: low, note: stair tower wall scaled off the calibrated plan}
     wall_hearth:
@@ -181,6 +184,7 @@ types:
     wall_stone:
       kind: wall
       thickness: 1'-0"
+      lining: plaster_cream
       facing: 5"
       material: stone_native
       src: {sheet: D-3, basis: dimensioned, confidence: medium, quote: "2 COURSES OF 12\" WIDE MASONRY BLK", note: "12\" block inside the dimensioned face; the stone facing outside it scales about 5\" on the calibrated plan"}
@@ -188,6 +192,7 @@ types:
       kind: roof
       thickness: 4 1/2"
       material: shingle
+      lining: redwood_deck
       src: {sheet: roof, basis: assumed, quote: "ROOFING ON 30° SLOPES TO BE COMPOSITION TAB LOCK SHINGLES; ALL ROOF INSULATION TO BE 3\" URETHANE",
             note: "build-up assumed as 3/4\" deck + 3\" insulation + 3/4\" shingles; D-2 has the real one"}
     ring_comp:
@@ -200,6 +205,7 @@ types:
       kind: roof
       thickness: 8"
       material: roofing_built_up
+      lining: redwood_deck
       src: {sheet: roof, basis: rule, quote: "ROOFING ON FLAT SURFACES TO BE 4 PLY BUILT-UP ROOF; ALL FLAT ROOFING TO SLOPE 1/4\" PER FT. TO DRAIN BY TAPERING INSULATION",
             note: "8\" thick per D-3 (BUILT-UP ROOF OVER 3\" INSUL.); the 1/4\" per foot drainage taper is not modelled"}
     fascia_1x8:
