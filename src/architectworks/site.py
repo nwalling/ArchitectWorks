@@ -74,6 +74,7 @@ def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = Non
             "clear_m": to_metres(t.clear),
             "mow_m": to_metres(t.mow),
             "bare": [point(q) for q in t.bare],
+            "beds": {"out_m": to_metres(t.beds.out), "ground": spec.types.materials[t.beds.ground].unreal} if t.beds else None,
             "relief_m": to_metres(t.relief),
             "wavelength_m": to_metres(t.wavelength),
             "fall": [math.cos(math.radians(t.fall)), math.sin(math.radians(t.fall))],

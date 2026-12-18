@@ -220,12 +220,21 @@ class GlazedRoofSpec(Strict):
     src: Source
 
 
+class EndWallSpec(TypeRef):
+    """What closes the opening under a cone's cut edge, where its span stops
+    short of the glass."""
+
+    base: str = Field(description="level id the wall stands on outside the plan (the underside of the flat roofs it rises from)")
+
+
 class ConicalRoofSpec(Strict):
     type: str
     eave_overhang: Length
     span: Literal["rest", "arcs"] = Field("rest", description="cover every non-glazed angle, or only the stone arcs")
     max_step: Angle = Field(7.5, description="largest angle between roof sections")
     nominal_pitch: Angle | None = Field(None, description="pitch stated in a general note, for cross-checking")
+    down_to: str | None = Field(None, description="level id: where the roof's edge runs along the plan's sides rather than over a stone arc, it carries on down past them until its top reaches this level, to sit flush on the flat roofs round the pavilion")
+    end_wall: EndWallSpec | None = Field(None, description="with span: arcs, a wall (a panel type) under each cut edge of the cone, from the lantern or the flat roofs up to the roof")
     src: Source
 
 
@@ -516,6 +525,15 @@ class SiteLocation(Strict):
     note: str | None = None
 
 
+class SiteBeds(Strict):
+    """Garden beds round the building, mulched with gravel: the ground in
+    them is ``ground`` (a gravel texture) in place of the photographs', the
+    garden plantings grow only in them, and nothing wild does."""
+
+    out: Length = Field(description="how far out from the building the beds reach; their edge wanders a metre or two, and on a site with a bare pad (terrain.bare) they keep to it")
+    ground: str = Field(description="material id of the gravel")
+
+
 class SiteTerrain(Strict):
     """Ground beyond the graded pad. Either invented (smooth rolling relief
     plus a steady fall, and far hills on the horizon) or, with ``source:
@@ -530,6 +548,7 @@ class SiteTerrain(Strict):
     mow: Length = Field(Fraction(0), description="usgs: within about this of the building the ground is grass, whatever the photographs show (defensible space, kept mown); the edge wanders a few metres")
     clear: Length = Field(Fraction(0), description="usgs: within this of the building, the aerial photographs (and the cover read from them) are replaced by a matching patch of the site from nearby, for a pin that lands on existing buildings, drives or a pool")
     bare: list[PointRef] = Field(default_factory=list, description="usgs: outline (plan points, in order) of bare graded earth where nothing grows: a building pad, a yard; its edge wanders a little")
+    beds: SiteBeds | None = Field(None, description="usgs: gravel garden beds round the building, where the garden plantings grow")
     relief: Length = Field(Fraction(0), description="invented: height of the rolling ground")
     wavelength: Length = Field(Fraction(100), description="invented: typical distance between rises")
     fall: Angle = Field(0.0, description="invented: plan direction the ground falls toward, counter-clockwise from plan +X")
@@ -555,7 +574,7 @@ class SitePlanting(Strict):
     cover: Literal["any", "canopy", "scrub", "grass", "bare"] = Field("any", description="with real terrain: only where the aerial photograph shows this cover")
     bearing: tuple[Angle, Angle] | None = Field(None, description="only within this compass sector as seen from the middle of the building: clockwise from the first bearing to the second")
     clear_views: bool = Field(True, description="spaced plants keep out of the site cameras' lines of sight to the building; false for a stand a photograph shows standing in one (then only the camera's own spot is kept clear). Plants lower than about knee height never block a view and are not kept out")
-    garden: bool = Field(False, description="planted beds: may grow on the bare pad (terrain.bare), which nothing wild does")
+    garden: bool = Field(False, description="planted beds: may grow on the bare pad (terrain.bare), which nothing wild does; with terrain.beds, grows only in the beds")
     drift: Length = Field(Fraction(0), description="plants come in drifts about this far across, with open ground between, as a garden or a bluff plants them; 0 scatters them evenly")
     note: str | None = None
 
@@ -727,6 +746,11 @@ class BuildingSpec(Strict):
                 level_ok(r.ring.top, w)
                 type_ok(r.glazed.panel if r.glazed else None, "panel", w)
                 type_ok(r.conical.type, "roof", w)
+                if r.conical.down_to:
+                    level_ok(r.conical.down_to, w)
+                if r.conical.end_wall:
+                    type_ok(r.conical.end_wall.type, "panel", w)
+                    level_ok(r.conical.end_wall.base, w)
                 type_ok(r.sill.type, "beam", w)
                 type_ok(r.rafters.type, "beam", w)
                 type_ok(r.ring.type, "ring", w)
@@ -749,6 +773,8 @@ class BuildingSpec(Strict):
             level_ok(self.site.grade, "site")
             if self.site.terrain.ground not in mats:
                 errors.append(f"site.terrain: unknown material {self.site.terrain.ground!r}")
+            if self.site.terrain.beds and self.site.terrain.beds.ground not in mats:
+                errors.append(f"site.terrain.beds: unknown material {self.site.terrain.beds.ground!r}")
             src_ok(self.site.src, "site")
         for ch in self.checks.chains:
             if ch.sheet not in self.sheets:

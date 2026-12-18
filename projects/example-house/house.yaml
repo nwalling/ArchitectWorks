@@ -249,6 +249,12 @@ types:
       section: [4", 4"]
       material: redwood
       src: {sheet: elevations, basis: assumed, note: "posts of the living room's clerestory; size assumed"}
+    redwood_infill:
+      kind: panel
+      thickness: 1"
+      material: redwood_deck
+      collision: false
+      src: {basis: rule, note: "vertical redwood boards closing the gable-like openings under a cone's cut edge (owner's direction)"}
     glass_fixed:
       kind: panel
       thickness: 1"
@@ -325,6 +331,7 @@ elements:
       conical:
         type: roof_shingle
         eave_overhang: 1'-0"
+        down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         nominal_pitch: 30deg
         src: {sheet: elevations, basis: measured, note: overhang scaled off the NW elevation}
       sill: {type: sill_2x6}
@@ -384,6 +391,7 @@ elements:
       conical:
         type: roof_shingle
         eave_overhang: 1'-0"
+        down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         nominal_pitch: 30deg
         src: {sheet: elevations, basis: measured, note: overhang scaled off the NW elevation}
       sill: {type: sill_2x6}
@@ -442,6 +450,7 @@ elements:
       conical:
         type: roof_shingle
         eave_overhang: 1'-0"
+        down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         nominal_pitch: 30deg
         src: {sheet: elevations, basis: assumed, note: overhang as on the large pavilions}
       sill: {type: sill_2x6}
@@ -500,6 +509,7 @@ elements:
       conical:
         type: roof_shingle
         eave_overhang: 1'-0"
+        down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         nominal_pitch: 30deg
         src: {sheet: elevations, basis: assumed, note: overhang as on the large pavilions}
       sill: {type: sill_2x6}
@@ -547,7 +557,9 @@ elements:
       conical:
         type: roof_shingle
         eave_overhang: 1'-0"
+        down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         span: arcs
+        end_wall: {type: redwood_infill, base: u_s_flat_roof, src: {basis: rule, note: "the openings under the cone's two cut edges, over the flat roofs and the lantern, closed in vertical redwood boards (owner's direction)"}}
         nominal_pitch: 30deg
         src: {sheet: roof, basis: measured, confidence: low, note: "the cone covers the big arc; east of it the SW elevation draws a glass lantern over the small hexagon"}
       sill: {type: sill_2x6}
@@ -578,11 +590,11 @@ elements:
     name: Long beam under the living room's lantern roof
     floor: ff_bedroom
     start: [3'-5 9/16", -23'-5 1/2"]
-    end: [3'-5 9/16", -14'-10"]
+    end: [3'-5 9/16", -18'-6 1/2"]
     top: t_o_lantern_living
     type: header_6x6
     src: {sheet: elevations, basis: measured, confidence: low,
-          note: "the SW elevation draws one beam at 109'-8\" from 2'-5\" south of the living room's center to 6'-2\" north of it, past the lantern; taken on the line of the lantern's east side (the elevation cannot say how far east it is)"}
+          note: "the SW elevation draws one beam at 109'-8\" running 2'-5\" south of the living room's center and on past the lantern to the north; taken on the line of the lantern's east side (the elevation cannot say how far east it is). The owner found its north end, 6'-2\" out, stuck out too far: it stops 2'-5 1/2\" north as well, the same short tail at each end"}
   - id: hearth
     pattern: stone_ring
     name: Hearth

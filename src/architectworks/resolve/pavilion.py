@@ -61,6 +61,27 @@ def member_frame(start: Vec3, end: Vec3) -> tuple[Matrix, float]:
     return frame(start, x, y, z), length
 
 
+def _smoothstep(a: float, b: float, x: float) -> float:
+    t = min(1.0, max(0.0, (x - a) / (b - a))) if b > a else 1.0
+    return t * t * (3 - 2 * t)
+
+
+def plan_beam(length: float, w: float, d: float, step_deg: float, mitre_start: bool, mitre_end: bool, ext_start: float = 0.0, ext_end: float = 0.0) -> Mesh:
+    """A beam along +X from 0 to ``length`` (its top at z = 0, ``d`` deep,
+    ``w`` wide, +Y toward the middle of the plan) whose ends meet the next
+    side's beam on the bisector of the corner (a mitre, the plan turning
+    ``step_deg`` there), or stop square, ``ext`` past the corner."""
+    t = math.tan(math.radians(step_deg) / 2)
+
+    def x0(y: float) -> float:
+        return y * t if mitre_start else -ext_start
+
+    def x1(y: float) -> float:
+        return length - y * t if mitre_end else length + ext_end
+
+    return g.prism([(x0(-w / 2), -w / 2), (x1(-w / 2), -w / 2), (x1(w / 2), w / 2), (x0(w / 2), w / 2)], -d, 0.0)
+
+
 def ring_facet(lower0: Vec3, lower1: Vec3, r_ring: float, a0: float, a1: float, z_top: float, thickness: float, steps: int = 8) -> Mesh:
     """A roof facet from a straight lower edge up to an arc of the ring, the
     arc level at ``z_top`` all the way round, so the facet meets the round
@@ -197,11 +218,14 @@ def _columns_headers_doors(c: Ctx, G: list[int], glazed_vertices: list[int]) -> 
     hdr_t = c.ctype(el.header.type)
     w_h, d_h = (to_metres(v) for v in hdr_t.section)
     z_h = c.level_z(el.header.top) - c.z_f
-    hdr_mesh = g.box(0.0, c.side, -w_h / 2, w_h / 2, -d_h, 0.0)
     mat, nanite = c.material(hdr_t)
-    hdr_name = model.shared(c.prefix, camel(el.header.type), "Structure", hdr_mesh, mat, [hdr_mesh] if hdr_t.collision else [], nanite, c.tsrc(el.header.type))
     hdr_level = c.spec.levels[el.header.top].src
+    run = {k % c.n for k in G}
     for k in G:
+        # mitred where the next side has a header too; square where the run ends
+        m0, m1 = (k - 1) % c.n in run, (k + 1) % c.n in run
+        hdr_mesh = plan_beam(c.side, w_h, d_h, c.step, m0, m1)
+        hdr_name = model.shared(c.prefix, camel(el.header.type), "Structure", hdr_mesh, mat, [hdr_mesh] if hdr_t.collision else [], nanite, c.tsrc(el.header.type))
         local, _ = member_frame(c.vertex(k, z=z_h), c.vertex(k + 1, z=z_h))
         c.place(f"header.s{k % c.n}", hdr_name, local, "dimensioned", hdr_level.confidence, src_dict(hdr_level, type=el.header.type))
     model.checks.append(close_check(f"{el.id}.header_depth", f"{el.id}: top of header minus floor minus column height equals the header depth", z_h - H_col, d_h, INCH / 8))
@@ -397,15 +421,47 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
         slope = math.radians(roof.conical.nominal_pitch or 30.0)
         slope_basis = "nominal pitch"
     tan_c = math.tan(slope)
+    # Where a cone over stone arcs meets glazed hips, its own slope (from the
+    # ring down to the masonry) and the glass's can differ. Rather than a
+    # step where they meet, the cone eases from the hips' slope at the end
+    # columns to its own by the time it reaches the stone: a gently warped
+    # surface, as a roofer would fair it.
+    ease: list[tuple[float, float]] = []  # (end angle, angle to the nearest arc), unwrapped
+    tan_end = tan_c
+    if roof.glazed is not None and arcs and roof.conical.span == "rest":
+        tan_end = (z_rt - z_e) / (c.R_c - r_ring)
+        b0, b1 = rest
+        edges = [e for _, a0, a1 in arcs for e0 in (a0, a1) for e in (e0, e0 + 360.0, e0 - 360.0) if b0 - 1e-6 <= e <= b1 + 1e-6]
+        if edges:
+            ease = [(b0, max(10.0, min(edges) - b0)), (b1, max(10.0, b1 - max(edges)))]
 
-    def cone_z(r: float) -> float:
-        return z_rt - tan_c * (r - r_ring)
+    def tan_at(theta: float | None) -> float:
+        if theta is None or not ease:
+            return tan_c
+        w = 1.0
+        for e, span_ in ease:
+            d = abs(theta - e)
+            d = min(d, abs(theta - e - 360.0), abs(theta - e + 360.0))
+            w = min(w, _smoothstep(0.0, span_, d))
+        return tan_end + (tan_c - tan_end) * w
+
+    def cone_z(r: float, theta: float | None = None) -> float:
+        return z_rt - tan_at(theta) * (r - r_ring)
+
+    sh_t = c.ctype(roof.conical.type)
+    t_v = to_metres(sh_t.thickness) / math.cos(slope)
+    # where the edge runs along the plan's sides, the roof may carry on down
+    # until its top reaches the flat roofs round it, and sit on them
+    z_down = c.level_z(roof.conical.down_to) - c.z_f if roof.conical.down_to else None
 
     def eave_radius(theta: float) -> float:
         for a, a0, a1 in arcs:
             if in_span(theta, a0, a1):
                 return c.ctype(a.type).wall_radii(to_metres(a.radius_outside), to_metres)[1] + eave_overhang
-        return c.edge_radius(theta % 360.0)
+        r = c.edge_radius(theta % 360.0)
+        if z_down is not None:
+            r = max(r, r_ring + (z_rt + t_v - z_down) / tan_at(theta))
+        return r
 
     # ---- glazed facets ----
     if roof.glazed is not None:
@@ -441,13 +497,11 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
 
     # ---- conical roof ----
     ranges = [rest] if roof.conical.span == "rest" else [(a0, a1) for _, a0, a1 in arcs]
-    sh_t = c.ctype(roof.conical.type)
-    t_v = to_metres(sh_t.thickness) / math.cos(slope)
     eps = 0.25
 
     def section(theta: float):
         R_e = eave_radius(theta)
-        return g.radial_section(theta, [(r_ring, z_rt), (R_e, cone_z(R_e)), (R_e, cone_z(R_e) + t_v), (r_ring, z_rt + t_v)])
+        return g.radial_section(theta, [(r_ring, z_rt), (R_e, cone_z(R_e, theta)), (R_e, cone_z(R_e, theta) + t_v), (r_ring, z_rt + t_v)])
 
     cone_meshes, cone_hulls = [], []
     for b0, b1 in ranges:
@@ -465,7 +519,7 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
             samples.extend(s0 + (s1 - s0) * j / m for j in range(m))
         samples.append(cuts[-1])
         sections = [section(t) for t in samples]
-        cone_meshes.append(g.loft(sections))
+        cone_meshes.append(g.planar_faces(g.loft(sections), 1e-6))
         for i in range(0, len(sections) - 1, 2):
             cone_hulls.append(g.loft([sections[i], sections[min(i + 2, len(sections) - 1)]]))
     mat, nanite = c.material(sh_t)
@@ -477,6 +531,9 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
     , uv="cone", lining=c.lining(sh_t))
     cs = roof.conical.src
     c.place("roof_conical", cone_name, rotation_z(0.0), cs.basis, cs.confidence, src_dict(cs, type=roof.conical.type, note=f"slope {slope_basis}"))
+
+    if roof.conical.end_wall is not None and roof.conical.span == "arcs":
+        _end_walls(c, ranges, r_ring, z_rt, cone_z, eave_radius)
 
     # ---- eave trim: fascia over the rafter tails, frieze from wall to roof ----
     if roof.eave is not None:
@@ -533,7 +590,7 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
             ang = b0 + (b1 - b0) * i / count
             idx += 1
             R_e = eave_radius(ang)
-            rafter(f"rafter.cone.{idx:02d}", g.polar(R_e, ang, cone_z(R_e)), g.polar(r_ring, ang, z_rt), raf_src.get("basis", "measured"))
+            rafter(f"rafter.cone.{idx:02d}", g.polar(R_e, ang, cone_z(R_e, ang)), g.polar(r_ring, ang, z_rt), raf_src.get("basis", "measured"))
 
     # ---- sills on the stone arcs ----
     for i, (a, a0, a1) in enumerate(arcs):
@@ -594,7 +651,7 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
             )
         )
     if roof.glazed is not None and arcs and roof.conical.span == "rest":
-        step_at_column = cone_z(c.R_c) - z_e
+        step_at_column = cone_z(c.R_c, rest[0]) - z_e
         model.checks.append(
             Check(
                 id=f"{eid}.hip_step",
@@ -615,6 +672,79 @@ def close_check(cid: str, what: str, measured: float, expected: float, tol: floa
         message=f"{what}: {fmt_m(measured)} vs {fmt_m(expected)} ({diff / INCH:+.2f} in)",
         values={"measured": fmt_m(measured), "expected": fmt_m(expected), "difference_in": round(diff / INCH, 3)},
     )
+
+
+# ---- end walls -----------------------------------------------------------------------
+
+
+def _end_walls(c: Ctx, ranges, r_ring: float, z_rt: float, cone_z, eave_radius) -> None:
+    """Close the opening under each cut edge of a cone that covers only the
+    stone arcs: a wall in the vertical plane of the cut, from the lantern's
+    roof (inside the plan) or the ``base`` level (outside it, where the flat
+    roofs come up to the cone) up to the underside of the roof, just inside
+    the cone's span."""
+    el, model, ew = c.el, c.model, c.el.roof.conical.end_wall
+    t = c.ctype(ew.type)
+    th = to_metres(t.thickness)
+    z_base = c.level_z(ew.base) - c.z_f
+    lan = el.roof.lantern
+    lan_sides = {k % c.n for k in lan.sides} if lan is not None else set()
+    if lan is not None:
+        z_l = c.level_z(lan.top) - c.z_f
+        tan_p = (z_rt - z_l) / (c.apothem - r_ring)
+
+    def floor_z(r: float, theta: float) -> float:
+        """What the wall stands on at radius r along the cut."""
+        k = math.floor((theta % 360.0) / c.step + 1e-9) % c.n
+        R_in = c.edge_radius(theta % 360.0)
+        if r <= R_in + 1e-9 and k in lan_sides:
+            phi = math.radians(theta - (k + 0.5) * c.step)
+            return z_l + (c.apothem - r * math.cos(phi)) * tan_p
+        return z_base
+
+    mat, nanite = c.material(t)
+    src = c.tsrc(ew.type)
+    if ew.src:
+        src = src_dict(ew.src, type=ew.type)
+    n = 0
+    for b0, b1 in ranges:
+        for theta, inward in ((b0, 1.0), (b1, -1.0)):
+            R_end = eave_radius(theta)
+            R_in = c.edge_radius(theta % 360.0)
+            rs = sorted({r_ring + (R_end - r_ring) * i / 40 for i in range(41)} | ({R_in - 1e-4, R_in + 1e-4} if r_ring < R_in < R_end else set()))
+            top, bot = [], []
+            for r in rs:
+                zt, zb = cone_z(r), floor_z(r, theta)
+                if zt > zb + 1e-3:
+                    top.append((r, zt))
+                    bot.append((r, zb))
+            if len(top) < 2:
+                continue
+            outline = top + bot[::-1]
+            # the wall's plane: through the cut, thickened into the span
+            u = g.polar(1.0, theta)
+            v = g.polar(inward, theta + 90.0)
+            poly = [(r * u[0], r * u[1], z) for r, z in outline]
+            wall = g.plate(simplify_outline(poly), th, up=v)
+            name = model.unique(f"{c.prefix}_{camel(el.id)}_EndWall{n}", "Envelope", wall, mat, [wall] if t.collision else [], nanite, src)
+            c.place(f"end_wall{n}", name, rotation_z(0.0), src.get("basis", "assumed"), src.get("confidence", "medium"), src)
+            n += 1
+
+
+def simplify_outline(pts: list[Vec3], tol: float = 1e-4) -> list[Vec3]:
+    """Drop points that lie on the line between their neighbours."""
+    out = list(pts)
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for i in range(len(out)):
+            a, b, cc = out[i - 1], out[i], out[(i + 1) % len(out)]
+            ab, ac = g.sub(b, a), g.sub(cc, a)
+            if g.norm(g.cross(ab, ac)) <= tol * max(g.norm(ac), 1e-9) and g.dot(ab, ac) >= 0 and g.norm(ab) <= g.norm(ac):
+                del out[i]
+                changed = True
+                break
+    return out
 
 
 # ---- lantern -------------------------------------------------------------------------
@@ -640,9 +770,7 @@ def _lantern(c: Ctx, r_ring: float, z_rt: float) -> None:
     post_name = model.shared(c.prefix, camel(lan.post) + "Post", "Structure", post, mat, [post], nanite, c.tsrc(lan.post))
     for k in verts:
         c.place(f"lantern.post.v{k}", post_name, matmul(translation(c.vertex(k)), rotation_z(k * c.step)), lan.src.basis, lan.src.confidence, src)
-    hdr = g.box(0.0, c.side, -w_h / 2, w_h / 2, -d_h, 0.0)
-    mat, nanite = c.material(hdr_t)
-    hdr_name = model.shared(c.prefix, camel(lan.header), "Structure", hdr, mat, [hdr] if hdr_t.collision else [], nanite, c.tsrc(lan.header))
+    h_mat, h_nanite = c.material(hdr_t)
     pan_t = c.ctype(lan.panel)
     th = to_metres(pan_t.thickness)
     pane = g.box(w_p / 2, c.side - w_p / 2, -th / 2, th / 2, z_h0, z_l - d_h)
@@ -651,6 +779,12 @@ def _lantern(c: Ctx, r_ring: float, z_rt: float) -> None:
     skip = {k % c.n for k in lan.skip_headers}
     for k in sides:
         if k not in skip:
+            # mitred against the next side of the lantern (its header, or the
+            # beam that stands in for a skipped one); square past the post
+            # where the lantern ends
+            m0, m1 = (k - 1) % c.n in sides, (k + 1) % c.n in sides
+            hdr = plan_beam(c.side, w_h, d_h, c.step, m0, m1, w_p / 2, w_p / 2)
+            hdr_name = model.shared(c.prefix, camel(lan.header), "Structure", hdr, h_mat, [hdr] if hdr_t.collision else [], h_nanite, c.tsrc(lan.header))
             local, _ = member_frame(c.vertex(k, z=z_l), c.vertex(k + 1, z=z_l))
             c.place(f"lantern.header.s{k}", hdr_name, local, lan.src.basis, lan.src.confidence, src)
         p0, p1 = c.vertex(k), c.vertex(k + 1)
@@ -685,29 +819,43 @@ def _trellis(c: Ctx, G: list[int], glazed_vertices: list[int]) -> None:
     reach, spacing = to_metres(tr.reach), to_metres(tr.spacing)
     src = src_dict(tr.src)
     y0 = (w_r + w_b) / 2
-    pair = g.merge([g.box(0.0, reach, y - w_b / 2, y + w_b / 2, z_hb, z_hb + d_b) for y in (-y0, y0)])
     mat, nanite = c.material(br_t)
-    pair_name = model.shared(c.prefix, camel(tr.bracket) + "Pair", "Structure", pair, mat, [], nanite, c.tsrc(tr.bracket))
-    for k in glazed_vertices:
-        c.place(f"trellis.bracket.v{k % c.n}", pair_name, matmul(translation(c.vertex(k)), rotation_z(k * c.step)), tr.src.basis, tr.src.confidence, src)
-    # slats for side 0, between the brackets at vertices 0 and 1
-    slats = []
-    s_ = reach - w_s / 2
+
+    def brackets(ys) -> str:
+        mesh = g.merge([g.box(0.0, reach, y - w_b / 2, y + w_b / 2, z_hb, z_hb + d_b) for y in ys])
+        return model.shared(c.prefix, camel(tr.bracket) + ("Pair" if len(ys) == 2 else "Single"), "Structure", mesh, mat, [], nanite, c.tsrc(tr.bracket))
+
+    whole = len({k % c.n for k in G}) == c.n
+    for i, k in enumerate(glazed_vertices):
+        # at the ends of the glazed run the roof beside it is not glass but
+        # the cone (or a link): only the bracket on the glazed side
+        ys = (-y0, y0) if whole or 0 < i < len(glazed_vertices) - 1 else ((y0,) if i == 0 else (-y0,))
+        c.place(f"trellis.bracket.v{k % c.n}", brackets(ys), matmul(translation(c.vertex(k)), rotation_z(k * c.step)), tr.src.basis, tr.src.confidence, src)
+    # slats for side 0, between the brackets at vertices 0 and 1: where the
+    # next side has slats too they meet it on the corner's line (the
+    # bracket pair's middle) without crossing; where the run ends they stop
+    # a little past the bracket
     keep_clear = to_metres(hdr_t.section[0]) / 2 + 3 * INCH
     end_over = 3 * INCH
+    offsets = []
+    s_ = reach - w_s / 2
     while s_ * math.cos(c.half) > keep_clear:
-        a = g.add(c.vertex(0), g.polar(s_, 0.0))
-        b = g.add(c.vertex(1), g.polar(s_, c.step))
-        d = g.unit(g.sub(b, a))
-        length = g.norm(g.sub(b, a))
-        local = frame(g.sub(a, g.scale(d, end_over)), d, g.cross(Z, d), Z)
-        box = g.box(0.0, length + 2 * end_over, -w_s / 2, w_s / 2, z_hb + d_b, z_hb + d_b + d_s)
-        slats.append(box.transformed(lambda v, m=local: apply(m, v)))
+        offsets.append(s_)
         s_ -= spacing
-    if slats:
-        mesh = g.merge(slats)
+    run = {k % c.n for k in G}
+    if offsets:
         mat, nanite = c.material(sl_t)
-        sl_name = model.shared(c.prefix, camel(tr.slat) + "Slats", "Structure", mesh, mat, [], nanite, c.tsrc(tr.slat))
         for k in G:
+            m0, m1 = (k - 1) % c.n in run, (k + 1) % c.n in run
+            slats = []
+            for s_ in offsets:
+                a = g.add(c.vertex(0), g.polar(s_, 0.0))
+                b = g.add(c.vertex(1), g.polar(s_, c.step))
+                d = g.unit(g.sub(b, a))
+                local = frame(a, d, g.cross(Z, d), Z)
+                beam = plan_beam(g.norm(g.sub(b, a)), w_s, d_s, c.step, m0, m1, end_over, end_over)
+                slats.append(beam.transformed(lambda v, m=local, z=z_hb + d_b + d_s: apply(m, (v[0], v[1], v[2] + z))))
+            sl_name = model.shared(c.prefix, camel(tr.slat) + "Slats", "Structure", g.merge(slats), mat, [], nanite, c.tsrc(tr.slat))
             c.place(f"trellis.slats.s{k % c.n}", sl_name, rotation_z(k * c.step), tr.src.basis, tr.src.confidence, src)
+    slats = offsets
     model.derived.setdefault(el.id, {})["trellis_slats_per_side"] = len(slats)

@@ -105,6 +105,11 @@ def face_normal(mesh: Mesh, face: Sequence[int]) -> Vec3:
     return (nx, ny, nz)
 
 
+def face_area(mesh: Mesh, face: Sequence[int]) -> float:
+    n = face_normal(mesh, face)
+    return 0.5 * math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+
+
 def lined(mesh: Mesh, inside: Callable[[list[Vec3], Vec3], bool], index: int = 1) -> Mesh:
     """A copy with the faces that ``inside`` picks (from their vertices and
     outward normal) on material slot ``index``: a wall's room side, a roof's
@@ -209,23 +214,37 @@ def radial_uvs(mesh: Mesh, mode: str = "cylinder", metres_per_tile: float = 1.0)
 
     ``cylinder``: walls wrap round the axis (u = arc length, v = height), so
     curved stone does not stretch; near-flat faces get a plan projection.
-    ``cone``: sloped faces get u = arc length and v = distance down the
-    slope, so shingle courses run level round a conical roof.
+    ``cone``: sloped faces get u = arc length and v = distance up the
+    slope, so shingle courses run level round a conical roof. Where the
+    roof's slope eases from one pitch to another, v is height over the
+    sine of the roof's main slope: the courses stay level and their
+    exposure changes a little, as a roofer would lay them.
     Angles are unwrapped within each face; one seam remains where the angle
     wraps."""
     s = 1.0 / metres_per_tile
     out: list[list[Vec2]] = []
-    for f in mesh.faces:
-        nx, ny, nz = unit(face_normal(mesh, f))
+    normals = [unit(face_normal(mesh, f)) for f in mesh.faces]
+    sin_ref = 1.0
+    if mode == "cone":
+        sloped = [(math.sqrt(max(0.0, 1.0 - n[2] * n[2])), face_area(mesh, f)) for f, n in zip(mesh.faces, normals) if 0.25 < abs(n[2]) < 0.98]
+        if sloped:  # the area-weighted median slope
+            sloped.sort()
+            half, acc = sum(a for _, a in sloped) / 2, 0.0
+            for sin_a, a in sloped:
+                acc += a
+                if acc >= half:
+                    sin_ref = sin_a
+                    break
+    for f, (nx, ny, nz) in zip(mesh.faces, normals):
         pts = [mesh.verts[i] for i in f]
         if mode == "cone" and 0.25 < abs(nz) < 0.98:
             th0 = math.atan2(pts[0][1], pts[0][0])
             uvs = []
-            for x, y, _z in pts:
+            for x, y, z in pts:
                 th = math.atan2(y, x)
                 th += 2 * math.pi * round((th0 - th) / (2 * math.pi))
                 r = math.hypot(x, y)
-                uvs.append((th * r * s, -r / abs(nz) * s))
+                uvs.append((th * r * s, z / sin_ref * s))
             out.append(uvs)
         elif abs(nz) >= 0.7:
             out.append([(x * s, y * s) for x, y, _z in pts])

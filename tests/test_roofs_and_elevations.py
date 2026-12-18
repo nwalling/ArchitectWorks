@@ -64,9 +64,10 @@ def test_flat_roofs_cover_the_halls(house):
         assert verts[:, 2].max() == pytest.approx(top, abs=1e-4)
         assert verts[:, 2].min() == pytest.approx(top - 8 * IN, abs=1e-4)
     # the music room and the halls round it: about 400 sq ft
-    assert 33.0 < roofs["roof_hall_s"]["area_m2"] < 42.0
-    # the strip between the north pavilions: about 5 ft wide and 15 ft long, with its round end
-    assert 5.0 < roofs["roof_hall_n"]["area_m2"] < 10.0
+    assert 29.0 < roofs["roof_hall_s"]["area_m2"] < 42.0
+    # the strip between the north pavilions: about 5 ft wide and 15 ft long,
+    # with its round end, most of it now under the cones carried down onto it
+    assert 2.0 < roofs["roof_hall_n"]["area_m2"] < 10.0
 
 
 def test_flat_roofs_stop_where_pavilion_roofs_rise_above_them(house_spec, house):
@@ -114,6 +115,22 @@ def test_skylight_is_a_gable_on_the_music_room_roof(house):
     beam_top = top + rise + 4 * IN
     assert f[:, 2].max() == pytest.approx(beam_top + 7 * IN, abs=0.02)
     assert np.ptp(f[:, 0]) == pytest.approx((8 + 6 / 12 + 4) * FT, abs=0.08)  # 8'-6" plus 2'-0" each end, tips tilted
+
+
+def test_roof_is_open_under_the_skylight(house):
+    """The glass stands over a hole through the roof and its ceiling, lined
+    by a curb the depth of the roof, so the room below sees the sky."""
+    glass = next(p for p in house["placements"] if p["id"] == "roof_hall_s.skylight0.glass")
+    centre = _world_verts(house, glass)[:, :2].mean(axis=0)
+    (roof,) = [p for p in _placements(house, "roof_hall_s") if p["id"] == "roof_hall_s.roof"]
+    comp = next(c for c in house["components"] if c["name"] == roof["component"])
+    v = _world_verts(house, roof)
+    top = (107 + 2 / 12 - 100) * FT
+    covered = [Polygon(v[list(f), :2]) for f in comp["mesh"]["faces"] if len(f) >= 3 and all(abs(v[i, 2] - top) < 1e-4 for i in f)]
+    assert covered and not any(t.buffer(-1e-6).contains(Point(*centre)) for t in covered)
+    frame = next(p for p in house["placements"] if p["id"] == "roof_hall_s.skylight0.frame")
+    f = _world_verts(house, frame)
+    assert f[:, 2].min() == pytest.approx(top - 8 * IN, abs=1e-4)  # the curb reaches the ceiling
 
 
 @pytest.mark.parametrize("flue, top_ft", [("flue_n", 115 + 3 / 12), ("flue_s", 114 + 8 / 12)])
@@ -330,6 +347,6 @@ def test_living_room_lantern_sits_on_one_long_beam(house):
     (beam,) = _placements(house, "living_lantern_beam")
     v = _world_verts(house, beam)
     assert v[:, 2].max() == pytest.approx((109 + 8 / 12 - 100) * FT, abs=1e-4)
-    assert np.ptp(v[:, 1]) == pytest.approx((23 + 5.5 / 12 - 14 - 10 / 12) * FT, abs=0.01)
+    assert np.ptp(v[:, 1]) == pytest.approx((23 + 5.5 / 12 - 18 - 6.5 / 12) * FT, abs=0.01)
     headers = [p["id"] for p in _placements(house, "pav_living") if ".lantern.header." in p["id"]]
     assert "pav_living.lantern.header.s5" not in headers and len(headers) == 3

@@ -113,6 +113,16 @@ def fingerprint(mesh: Mesh) -> str:
     return hashlib.sha1(payload).hexdigest()
 
 
+def variant_letters(i: int) -> str:
+    """0 -> A, 25 -> Z, 26 -> AA, ... (spreadsheet columns)."""
+    out = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        out = string.ascii_uppercase[r] + out
+    return out
+
+
 class Model:
     """Collects components (deduplicated by geometry) and placements."""
 
@@ -143,7 +153,7 @@ class Model:
         for name, existing in variants:
             if existing == fp:
                 return name
-        name = f"{prefix}_{base}_{string.ascii_uppercase[len(variants)]}"
+        name = f"{prefix}_{base}_{variant_letters(len(variants))}"
         self._validate(name, mesh, collision)
         variants.append((name, fp))
         self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv, lining)

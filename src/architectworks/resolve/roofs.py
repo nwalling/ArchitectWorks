@@ -82,6 +82,9 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
     shape_drawn = shape
     z_top = _z(spec, el.top)
     thick = to_metres(t.thickness)
+    # each skylight stands over an opening through the roof and its ceiling
+    for sk in el.skylights:
+        shape = shape.difference(_skylight_opening(spec, sk)[0])
     if el.trim:
         shape = shape.difference(roof_above(model, z_top, el.id))
     shape = shape.buffer(0)
@@ -108,7 +111,7 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
     if el.fascia is not None:
         _flat_fascia(spec, el, shape_drawn, parts, z_top, model)
     for k, sk in enumerate(el.skylights):
-        _skylight(spec, el, sk, k, z_top, model)
+        _skylight(spec, el, sk, k, z_top, thick, model)
 
 
 FASCIA_LIP = 0.0254  # the board stands 1" above the roofing
@@ -154,9 +157,49 @@ def ridge_beam(x0: float, x1: float, z: float, width: float, depth: float, over:
     return g.loft(sections)
 
 
-def _skylight(spec: BuildingSpec, el: FlatRoof, sk: FlatRoofSkylight, k: int, z_roof: float, model: Model) -> None:
+def _skylight_frame(sk: FlatRoofSkylight) -> tuple[tuple[float, float], tuple[float, float, float], tuple[float, float, float], float]:
+    """Plan origin, ridge and cross directions of a skylight's local frame,
+    and how far its footprint runs to either side of the local x axis (its
+    footprint is 0..L along x and -h..h (gable) or 0..W (shed) across)."""
+    L, W = to_metres(sk.length), to_metres(sk.width)
+    a = math.radians(sk.axis)
+    xdir = (math.cos(a), math.sin(a), 0.0)
+    ydir = (-math.sin(a), math.cos(a), 0.0)
+    off_y = 0.0 if sk.form == "gable" else W / 2
+    cx, cy = to_metres(sk.center[0]), to_metres(sk.center[1])
+    origin = (cx - xdir[0] * L / 2 - ydir[0] * off_y, cy - xdir[1] * L / 2 - ydir[1] * off_y)
+    return origin, xdir, ydir, off_y
+
+
+def _skylight_rects(spec: BuildingSpec, sk: FlatRoofSkylight) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """The skylight's footprint and the clear opening inside its curb, in its
+    local frame."""
+    L, W = to_metres(sk.length), to_metres(sk.width)
+    fw = to_metres(spec.types.components[sk.frame].section[0])
+    y0, y1 = (-W / 2, W / 2) if sk.form == "gable" else (0.0, W)
+    outer = [(0.0, y0), (L, y0), (L, y1), (0.0, y1)]
+    inner = [(fw, y0 + fw), (L - fw, y0 + fw), (L - fw, y1 - fw), (fw, y1 - fw)]
+    return outer, inner
+
+
+def _skylight_opening(spec: BuildingSpec, sk: FlatRoofSkylight) -> tuple[Polygon, Polygon]:
+    """Plan polygons (world) of the skylight's footprint, which is cut out of
+    the roof, and of the clear opening inside its curb."""
+    origin, xdir, ydir, _ = _skylight_frame(sk)
+
+    def world(pts):
+        return Polygon([(origin[0] + xdir[0] * x + ydir[0] * y, origin[1] + xdir[1] * x + ydir[1] * y) for x, y in pts])
+
+    outer, inner = _skylight_rects(spec, sk)
+    return world(outer), world(inner)
+
+
+def _skylight(spec: BuildingSpec, el: FlatRoof, sk: FlatRoofSkylight, k: int, z_roof: float, roof_thick: float, model: Model) -> None:
     """Built in a local frame: x along the ridge, y across it, z up from the
-    roof; then turned and moved onto the roof."""
+    roof; then turned and moved onto the roof. The roof is open under it; a
+    curb the depth of the roof lines the opening, and the glass and the ends
+    stand on the curb, so from the room below one looks straight up through
+    the glass."""
     prefix = f"SM_{spec.building.code}"
     L, W, R = to_metres(sk.length), to_metres(sk.width), to_metres(sk.rise)
     glass_t = spec.types.components[sk.type]
@@ -184,13 +227,10 @@ def _skylight(spec: BuildingSpec, el: FlatRoof, sk: FlatRoofSkylight, k: int, z_
     end = g.prism(tri, 0.0, fw).transformed(lambda v: (v[2], v[0], v[1]))
     parts += [end, end.transformed(lambda v: (v[0] + L - fw, v[1], v[2]))]
     parts.append(ridge_beam(0.0, L, R, fw, fd, over, lift).transformed(lambda v: (v[0], v[1] + ridge_y, v[2])))
-    centre_x, centre_y = to_metres(sk.center[0]), to_metres(sk.center[1])
-    a = math.radians(sk.axis)
-    xdir = (math.cos(a), math.sin(a), 0.0)
-    ydir = (-math.sin(a), math.cos(a), 0.0)
-    off_y = 0.0 if sk.form == "gable" else W / 2
-    origin = (centre_x - xdir[0] * L / 2 - ydir[0] * off_y, centre_y - xdir[1] * L / 2 - ydir[1] * off_y, z_roof)
-    m = frame(origin, xdir, ydir, Z)
+    outer, inner = _skylight_rects(spec, sk)
+    parts.append(extrude(Polygon(outer, [inner]), -roof_thick, 0.0))  # the curb
+    origin, xdir, ydir, _ = _skylight_frame(sk)
+    m = frame((origin[0], origin[1], z_roof), xdir, ydir, Z)
     src = src_dict(sk.src or el.src)
     gm, gn = _material(spec, sk.type)
     fm, fn = _material(spec, sk.frame)
