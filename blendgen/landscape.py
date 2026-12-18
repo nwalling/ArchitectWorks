@@ -665,6 +665,33 @@ def plant(T: Terrain, coll, sources_parent, model_blend: str, spec: dict, seed: 
     return len(pts)
 
 
+def plant_at(coll, sources_parent, model_blend: str, entry: dict, seed: int, log) -> int:
+    """Plants whose places the resolver worked out (the living roofs):
+    ``entry["points"]`` is [x, y, z, rotation, scale] each."""
+    mid = entry["model"]
+    source = plant_source(sources_parent, model_blend, {"model": mid}, log)
+    if source is None or not entry["points"]:
+        return 0
+    pts = np.asarray(entry["points"], float)
+    rng = np.random.default_rng(seed)
+    me = bpy.data.meshes.new(f"Plant_{mid}_{entry['roof']}")
+    me.from_pydata(pts[:, :3].tolist(), [], [])
+    for nm, typ, vals in (
+        ("aw_rot", "FLOAT", pts[:, 3]),
+        ("aw_scale", "FLOAT", pts[:, 4]),
+        ("aw_variant", "INT", rng.integers(0, max(1, len(source.objects)), len(pts))),
+    ):
+        a = me.attributes.new(nm, typ, "POINT")
+        a.data.foreach_set("value", vals.tolist())
+    ob = bpy.data.objects.new(f"Plant_{mid}_{entry['roof']}", me)
+    ob["aw_model"] = mid
+    ob["aw_spacing"] = 0.0  # low: never hidden from a camera
+    coll.objects.link(ob)
+    mod = ob.modifiers.new("Instances", "NODES")
+    mod.node_group = _instancer_tree(f"AW_Instance_{mid}_{entry['roof']}", source)
+    return len(pts)
+
+
 def hide_in_view(views=None) -> int:
     """For one more camera, after planting: hide the spaced plants (trees,
     shrubs, rocks) standing in its line of sight to the building, as
@@ -784,6 +811,15 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
         n = plant(T, coll, sources, blend, p, site["terrain"]["seed"] * 1000 + k, log, views)
         was = counts.get(p["model"])
         counts[p["model"]] = was + n if isinstance(was, int) else n
+    for k, e in enumerate(site.get("roof_planting", [])):
+        blend = models.get(e["model"])
+        key = f"{e['model']} (roofs)"
+        if not blend:
+            counts[key] = "not fetched"
+            continue
+        n = plant_at(coll, sources, blend, e, site["terrain"]["seed"] * 1000 + 500 + k, log)
+        was = counts.get(key)
+        counts[key] = was + n if isinstance(was, int) else n
     make_paths_absolute()
     for lc in bpy.context.view_layer.layer_collection.children:
         if lc.name == "SITE_SOURCES":

@@ -11,10 +11,13 @@ one surface passes through the level of the other.
 from __future__ import annotations
 
 import math
+import zlib
 
+import numpy as np
 import shapely
 from shapely.geometry import MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
+from shapely.prepared import prep
 
 from architectworks.geom import mesh as g
 from architectworks.geom.xform import frame, translation
@@ -114,6 +117,8 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
         _flat_fascia(spec, el, shape_drawn, parts, z_top, model)
     for k, sk in enumerate(el.skylights):
         _skylight(spec, el, sk, k, z_top, thick, model)
+    if el.living is not None:
+        _living_roof(spec, el, parts, z_top, model)
 
 
 FASCIA_LIP = 0.0254  # the board stands 1" above the roofing
@@ -264,3 +269,89 @@ def _skylight(spec: BuildingSpec, el: FlatRoof, sk: FlatRoofSkylight, k: int, z_
     for part, mesh, mat, nan in (("glass", glass, gm, gn), ("frame", g.merge(parts), fm, fn)):
         name = model.unique(f"{base}{camel(part)}", "Roof", mesh, mat, [], nan, src)
         model.place(Placement(f"{el.id}.skylight{k}.{part}", name, "Roof", m, el.id, (sk.src or el.src).basis, (sk.src or el.src).confidence, src))
+
+
+def _living_roof(spec: BuildingSpec, el: FlatRoof, parts: list, z_top: float, model: Model) -> None:
+    """Plants set into a green roof, in drifts: on the roof as trimmed, kept
+    clear of its edges, of the flue flashings and skylight curbs, and of
+    where a higher roof's eave comes down onto it. Positions are worked out
+    here, so the renders and the web copy plant the same roof."""
+    lv = el.living
+    margin, eave = to_metres(lv.margin), to_metres(lv.eave)
+    roof = unary_union(parts)
+    room = roof.buffer(-margin)
+    above = roof_above(model, z_top + 1e-3, el.id)
+    if not above.is_empty:
+        room = room.difference(above.buffer(eave))
+    for p in model.placements:
+        if p.element == el.id and (".flashing." in p.id):
+            room = room.difference(Point(p.matrix[0][3], p.matrix[1][3]).buffer(0.25 + margin))
+    for sk in el.skylights:
+        room = room.difference(_skylight_opening(spec, sk)[0].buffer(margin))
+    room = room.buffer(0)
+    area = room.area
+    counts: dict[str, int] = {}
+    if area <= 0:
+        model.derived["flat_roofs"][el.id]["living"] = {"plantable_m2": 0.0, "plants": counts}
+        return
+    rng = np.random.default_rng([lv.seed, zlib.crc32(el.id.encode())])
+    contains = prep(room).contains
+    x0, y0, x1, y1 = room.bounds
+    placed: list[tuple[float, float]] = []
+    all_mids: list[tuple[float, float]] = []
+    for plant in lv.plants:
+        want = int(round(plant.per_m2 * area))
+        sp, drift = to_metres(plant.spacing), to_metres(plant.drift)
+        def a_mid():
+            """A drift's middle, the best of a few tries: as far as can be
+            from every drift so far, so the drifts spread over the whole
+            roof and the kinds of plant interleave."""
+            best, best_d = None, -1.0
+            for _ in range(12):
+                for _ in range(100):
+                    q = (rng.uniform(x0, x1), rng.uniform(y0, y1))
+                    if contains(Point(q)):
+                        break
+                else:
+                    continue
+                d = min(((q[0] - a) ** 2 + (q[1] - b) ** 2 for a, b in all_mids), default=1e9)
+                if d > best_d:
+                    best, best_d = q, d
+            if best is not None:
+                all_mids.append(best)
+            return best
+
+        mids = []
+        if drift > 0:
+            k = max(1, round(want / max(3.0, min(25.0, 0.4 * (drift / max(sp, 0.05)) ** 2))))
+            mids = [q for q in (a_mid() for _ in range(k)) if q is not None]
+            if not mids:
+                continue
+        pts: list[list[float]] = []
+        misses = 0
+        for _ in range(want * 60):
+            if len(pts) >= want:
+                break
+            if drift > 0 and misses >= 40:  # this drift is full: start another
+                q = a_mid()
+                if q is not None:
+                    mids.append(q)
+                misses = 0
+            misses += 1
+            if drift > 0:
+                cx, cy = mids[rng.integers(0, len(mids))]
+                q = (cx + rng.normal(0, drift / 4), cy + rng.normal(0, drift / 4))
+            else:
+                q = (rng.uniform(x0, x1), rng.uniform(y0, y1))
+            if not contains(Point(q)):
+                continue
+            if sp > 0 and any((q[0] - a) ** 2 + (q[1] - b) ** 2 < sp * sp for a, b in placed):
+                continue
+            placed.append(q)
+            misses = 0
+            lo, hi = plant.scale
+            pts.append([round(q[0], 4), round(q[1], 4), round(z_top, 4), round(float(rng.uniform(0, 2 * math.pi)), 4), round(float(rng.uniform(lo, hi)), 4)])
+        if pts:
+            model.roof_planting.append({"roof": el.id, "model": plant.model, "source": "polyhaven" if plant.polyhaven else "native", "points": pts})
+        counts[plant.model] = counts.get(plant.model, 0) + len(pts)
+    model.derived["flat_roofs"][el.id]["living"] = {"plantable_m2": round(area, 3), "plants": counts}

@@ -40,7 +40,7 @@ def plan_direction(true_north_deg: float, azimuth_deg: float) -> tuple[float, fl
     return math.cos(a), math.sin(a)
 
 
-def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = None, outdoor: list | None = None) -> dict[str, Any] | None:
+def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = None, outdoor: list | None = None, roof_planting: list | None = None) -> dict[str, Any] | None:
     site = spec.site
     if site is None:
         return None
@@ -88,6 +88,8 @@ def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = Non
             {"model": p.model, "source": "polyhaven" if p.polyhaven else "native", "count": p.count, "near_m": to_metres(p.near), "far_m": to_metres(p.far), "scale": list(p.scale), "spacing_m": to_metres(p.spacing), "controls": dict(p.controls), "cover": p.cover, "bearing": list(p.bearing) if p.bearing else None, "clear_views": p.clear_views, "garden": p.garden, "drift_m": to_metres(p.drift)}
             for p in site.planting
         ],
+        # plants on the living roofs, placed by the resolver: [x, y, z, rot, scale] each
+        "roof_planting": list(roof_planting or []),
         "photos": [
             {
                 "name": ph.name,

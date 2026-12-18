@@ -33,8 +33,9 @@ def wanted(spec: BuildingSpec) -> dict[str, list]:
     textures = sorted({(m.texture.polyhaven, m.texture.resolution) for m in mats if m.texture.polyhaven})
     generated = sorted({(m.texture.generated, m.texture.resolution) for m in mats if m.texture.generated})
     relief = sorted({m.texture.asset for m in mats if m.texture.relief is not None})
-    models = sorted({p.polyhaven for p in spec.site.planting if p.polyhaven}) if spec.site else []
-    natives = sorted({p.native for p in spec.site.planting if p.native}) if spec.site else []
+    roof_plants = [p for el in spec.elements if getattr(el, "living", None) for p in el.living.plants]
+    models = sorted({p.polyhaven for p in [*spec.site.planting, *roof_plants] if p.polyhaven}) if spec.site else []
+    natives = sorted({p.native for p in [*spec.site.planting, *roof_plants] if p.native}) if spec.site else []
     hdris = sorted({(spec.site.sky.hdri, spec.site.sky.resolution)}) if spec.site and spec.site.sky else []
     return {"textures": textures, "generated": generated, "relief": relief, "models": models, "natives": natives, "hdris": hdris}
 

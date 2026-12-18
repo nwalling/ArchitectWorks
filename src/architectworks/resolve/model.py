@@ -138,6 +138,8 @@ class Model:
         self.outdoor: list[Any] = []
         # plan areas a flat roof encloses (shapely polygons): the floor may close gaps there
         self.covered: list[Any] = []
+        # plants set into living roofs: {roof, model, source, points: [[x, y, z, rot, scale], ...]}
+        self.roof_planting: list[dict[str, Any]] = []
 
     def _validate(self, name: str, mesh: Mesh, collision: list[Mesh]) -> None:
         if not is_closed(mesh):

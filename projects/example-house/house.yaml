@@ -105,6 +105,7 @@ types:
     concrete: {unreal: M_Concrete, color: "#9a968c", texture: {polyhaven: concrete_floor_worn_001}}
     stone_native: {unreal: M_StoneNative, color: "#9a958b", pattern: rubble, texture: {generated: big_sur_river_rock, relief: 1 1/2"}}  # rounded river rock from Big Sur, laid in mortar (owner's direction)
     roofing_built_up: {unreal: M_RoofBuiltUp, color: "#5e5852", texture: {polyhaven: gravel}}
+    living_roof: {unreal: M_LivingRoof, color: "#55603a", roughness: 0.85, texture: {generated: big_sur_living_roof, macro: true, relief: 3/4"}}  # the flat roofs planted (owner's direction): stonecrop mats and moss on a thin growing medium
     ground_grass: {unreal: M_GroundGrass, color: "#c9a24a", texture: {polyhaven: withered_grass, macro: true, tint: 0.75, value: 0.65}}  # late-summer golden grass
     ground_site: {unreal: M_GroundSite, color: "#a08c5c", texture: {polyhaven: withered_grass}}  # coloured by the aerial photograph; the texture gives the grain
     flue_metal: {unreal: M_MetalFlue, color: "#a3a7aa", metallic: 1.0, roughness: 0.38}  # galvanised
@@ -209,6 +210,13 @@ types:
       lining: redwood_deck
       src: {sheet: roof, basis: rule, quote: "ROOFING ON FLAT SURFACES TO BE 4 PLY BUILT-UP ROOF; ALL FLAT ROOFING TO SLOPE 1/4\" PER FT. TO DRAIN BY TAPERING INSULATION",
             note: "8\" thick per D-3 (BUILT-UP ROOF OVER 3\" INSUL.); the 1/4\" per foot drainage taper is not modelled"}
+    roof_living:
+      kind: roof
+      thickness: 8"
+      material: living_roof
+      lining: redwood_deck
+      src: {basis: assumed, quote: "BUILT-UP ROOF OVER 3\" INSUL.",
+            note: "owner's direction: the flat roofs planted as living roofs; the drawn 8\" holds the roofing, a root barrier and a thin layer of growing medium under a mat of stonecrop and moss (a real one wants checking against the framing)"}
     fascia_1x8:
       kind: beam
       section: [1", 8"]
@@ -705,9 +713,17 @@ elements:
     pattern: flat_roof
     name: Joining roof between the two north pavilions
     floor: ff_bedroom
-    type: roof_flat
+    type: roof_living
     top: t_o_flat_roof
     fascia: fascia_1x8
+    living:
+      margin: 6"
+      eave: 10"
+      plants:
+        - {native: sedum_spathulifolium, per_m2: 4.5, spacing: 5", drift: 2'-0", scale: [0.8, 1.4], note: "Pacific stonecrop mats, thicker than the mat in the texture"}
+        - {native: dudleya_caespitosa, per_m2: 1.0, spacing: 9", drift: 2'-6", scale: [0.55, 0.85], note: "sea lettuce, kept small on the thin soil"}
+        - {native: dudleya_farinosa, per_m2: 0.8, spacing: 8", drift: 2'-0", scale: [0.6, 1.0], note: "bluff lettuce"}
+      src: {basis: assumed, confidence: low, note: "owner's direction: small Big Sur succulents and moss on the flat roofs"}
     outline: [pav_tl.v0, pav_tr.v2, pav_tr.v3, pav_tr.arc0.start, pav_tl.arc0.end, pav_tl.v5]
     circles: [{center: cp_core_n, radius: 2'-6"}]
     src: {sheet: roof, basis: measured, confidence: medium, quote: "4x10 BEAM",
@@ -716,9 +732,17 @@ elements:
     pattern: flat_roof
     name: Roof over the north-west hall and stair tower
     floor: ff_bedroom
-    type: roof_flat
+    type: roof_living
     top: t_o_flat_roof
     fascia: fascia_1x8
+    living:
+      margin: 6"
+      eave: 10"
+      plants:
+        - {native: sedum_spathulifolium, per_m2: 4.5, spacing: 5", drift: 2'-0", scale: [0.8, 1.4], note: "Pacific stonecrop mats, thicker than the mat in the texture"}
+        - {native: dudleya_caespitosa, per_m2: 1.0, spacing: 9", drift: 2'-6", scale: [0.55, 0.85], note: "sea lettuce, kept small on the thin soil"}
+        - {native: dudleya_farinosa, per_m2: 0.8, spacing: 8", drift: 2'-0", scale: [0.6, 1.0], note: "bluff lettuce"}
+      src: {basis: assumed, confidence: low, note: "owner's direction: small Big Sur succulents and moss on the flat roofs"}
     outline: [tower_stair.start, pav_tl.v3, pav_tl.v4, pav_tl.arc0.start, pav_living.v1, pav_living.v2, pav_living.arc0.start, tower_stair.end]
     circles: [{center: cp_stair, radius: 4'-6"}]
     src: {sheet: roof, basis: measured, confidence: low, quote: "FLAT ROOF",
@@ -727,9 +751,17 @@ elements:
     pattern: flat_roof
     name: Roof over the music room and the halls round it
     floor: ff_music
-    type: roof_flat
+    type: roof_living
     top: t_o_flat_roof
     fascia: fascia_1x8
+    living:
+      margin: 6"
+      eave: 10"
+      plants:
+        - {native: sedum_spathulifolium, per_m2: 4.5, spacing: 5", drift: 2'-0", scale: [0.8, 1.4], note: "Pacific stonecrop mats, thicker than the mat in the texture"}
+        - {native: dudleya_caespitosa, per_m2: 1.0, spacing: 9", drift: 2'-6", scale: [0.55, 0.85], note: "sea lettuce, kept small on the thin soil"}
+        - {native: dudleya_farinosa, per_m2: 0.8, spacing: 8", drift: 2'-0", scale: [0.6, 1.0], note: "bluff lettuce"}
+      src: {basis: assumed, confidence: low, note: "owner's direction: small Big Sur succulents and moss on the flat roofs"}
     outline: [pav_living.v5, pav_center.v2, pav_center.v3, pav_center.v4, pav_center.v5, pav_br.v2, pav_br.v3, pav_br.arc0.start, music.end, music.start, pav_living.arc0.end, pav_living.v4]
     circles:
       - {center: cp_music, radius: 9'-11"}

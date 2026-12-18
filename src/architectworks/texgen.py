@@ -9,6 +9,11 @@ so its stones are mostly granite and granodiorite (pale grey, peppered with
 dark mica), with banded grey gneiss and schist, white marble and quartzite,
 some buff sandstone and greywacke, and the odd rust-stained one. Each tile
 repeats without a seam.
+
+``big_sur_living_roof``: a green roof at the end of a coast summer: mats of
+Pacific stonecrop (blue-grey and wine-red rosettes, a few green), moss gone
+gold where the sun dries it and staying green in the shade, and here and
+there the pumice-and-grit growing medium showing through.
 """
 
 from __future__ import annotations
@@ -207,7 +212,110 @@ def _quantile_z(p):
     return np.where(p < 0.5, -z, z)
 
 
-GENERATED = {"big_sur_river_rock": {"make": river_rock, "tile_m": 1.6, "note": "rounded Big Sur River cobbles in mortar"}}
+# (name, sRGB, roughness, weight bias): what covers a green roof in late summer
+LIVING_ROOF = [
+    ("moss_green", (0.19, 0.24, 0.10), 0.96, 0.0),
+    ("moss_gold", (0.40, 0.36, 0.18), 0.95, 0.1),
+    ("sedum_blue", (0.38, 0.44, 0.38), 0.55, 0.45),
+    ("sedum_red", (0.38, 0.21, 0.17), 0.55, 0.25),
+    ("sedum_green", (0.30, 0.38, 0.15), 0.55, 0.35),
+    ("medium", (0.47, 0.43, 0.38), 0.90, -0.7),
+]
+SEDUM = {"sedum_blue", "sedum_red", "sedum_green"}
+
+
+def living_roof(px: int = 2048, tile_m: float = 1.2, seed: int = 23) -> dict[str, np.ndarray]:
+    """The maps of one tile of green roof, as ``river_rock``'s. Patches of
+    moss and stonecrop a hand or two across; the stonecrop drawn as
+    rosettes of fleshy leaves, a few millimetres to a centimetre and a half
+    across, crowded together and paler at the waxy tips."""
+    rng = np.random.default_rng(seed)
+    m = tile_m / px
+    names = [c[0] for c in LIVING_ROOF]
+    # patches: each cover's own smooth field, the strongest wins, blended a little at the seams
+    fields = np.stack([noise((px, px), 0.09 / m, rng) + 0.35 * noise((px, px), 0.02 / m, rng) + c[3] for c in LIVING_ROOF])
+    label = np.argmax(fields, 0)
+    soft = np.exp((fields - fields.max(0, keepdims=True)) * 3.0)
+    soft /= soft.sum(0, keepdims=True)
+    base = np.array([c[1] for c in LIVING_ROOF])
+    col = np.einsum("khw,kc->hwc", soft, base)
+    rough = np.einsum("khw,k->hw", soft, np.array([c[2] for c in LIVING_ROOF]))
+    is_moss = np.isin(label, [names.index("moss_green"), names.index("moss_gold")])
+    is_medium = label == names.index("medium")
+
+    # moss: a fine fuzz, a little proud of the medium
+    fuzz = noise((px, px), 1.2, rng)
+    tuft = noise((px, px), 5.0, rng)
+    height = np.where(is_moss, 0.006 + 0.0025 * tuft + 0.001 * fuzz, 0.0)
+    col *= (1.0 + np.where(is_moss, 0.10 * fuzz + 0.08 * tuft, 0.0))[..., None]
+    # the medium: grit and pumice, pale and rusty
+    grit = noise((px, px), 1.5, rng)
+    col = np.where((is_medium & (grit > 1.1))[..., None], col * 0.55 + np.array([0.36, 0.33, 0.29]), col)
+    height = np.where(is_medium, 0.001 * np.clip(grit, 0, None), height)
+
+    # stonecrop: rosettes, laid until the mat closes, each coloured by its patch
+    rosette_h = np.zeros((px, px))
+    rosette_c = np.zeros((px, px, 3))
+    rosette_w = np.zeros((px, px))
+    tips = {"sedum_blue": (0.60, 0.63, 0.57), "sedum_red": (0.56, 0.31, 0.24), "sedum_green": (0.50, 0.56, 0.28)}
+    sedum_ids = [names.index(n) for n in SEDUM]
+    want = int(1.5 * px * px / ((0.0045 / m) ** 2 * math.pi))
+    tries = 0
+    laid = 0
+    while laid < want and tries < want * 4:
+        tries += 1
+        cx, cy = rng.uniform(0, px, 2)
+        k = int(label[int(cy) % px, int(cx) % px])
+        if k not in sedum_ids:
+            continue
+        r = rng.uniform(0.0025, 0.0065) / m
+        ys, xs, rho = _ellipse(px, cx, cy, r, r * rng.uniform(0.85, 1.0), rng.uniform(0, math.pi))
+        dy, dx = np.meshgrid(ys - cy, xs - cx, indexing="ij")
+        phi = np.arctan2(dy, dx) + rng.uniform(0, 2 * math.pi)
+        leaves = rng.integers(8, 14)
+        petal = 0.5 + 0.5 * np.cos(leaves * phi + 2.5 * rho)  # leaves spiral a little
+        inside = rho < 1.0
+        h = np.where(inside, (0.004 + 0.006 * r * m / 0.0065) * np.sqrt(np.clip(1 - rho**2, 0, 1)) * (0.75 + 0.25 * petal), 0.0)
+        sub_h = rosette_h[np.ix_(ys, xs)]
+        top = h > sub_h
+        if not top.any():
+            continue
+        name = LIVING_ROOF[k][0]
+        # each rosette its own shade, and the patch's neighbours bleed in at the seams
+        body = np.einsum("k,kc->c", soft[:, int(cy) % px, int(cx) % px], base) * rng.uniform(0.85, 1.12)
+        tip = np.array(tips[name]) * rng.uniform(0.9, 1.05)
+        t = np.clip(rho * (0.6 + 0.4 * petal), 0, 1)[..., None] ** 2
+        c = body * (1 - t) + tip * t
+        c *= (0.84 + 0.16 * petal)[..., None]  # shade between the leaves
+        rosette_h[np.ix_(ys, xs)] = np.where(top, h, sub_h)
+        sub_c = rosette_c[np.ix_(ys, xs)]
+        rosette_c[np.ix_(ys, xs)] = np.where(top[..., None], c, sub_c)
+        rosette_w[np.ix_(ys, xs)] = np.maximum(rosette_w[np.ix_(ys, xs)], inside.astype(float))
+        laid += 1
+    on = rosette_w > 0
+    col = np.where(on[..., None], rosette_c, col * np.where(np.isin(label, sedum_ids), 0.6, 1.0)[..., None])  # gaps in a mat are dark
+    height = np.where(on, np.maximum(height, rosette_h + 0.002), height)
+    rough = np.where(on, 0.5 + 0.1 * fuzz, rough)
+
+    height = blur(height, 0.0006 / m)
+    lo, hi = float(height.min()), float(height.max())
+    disp = (height - lo) / (hi - lo)
+    ao = np.clip(1.0 - 2.5 * np.clip(blur(height, 0.01 / m) - height, 0, None) / (hi - lo), 0.3, 1.0)
+    col = np.clip(col * (0.7 + 0.3 * ao)[..., None], 0, 1)
+    rough = np.clip(rough, 0, 1)
+    hm = height / m  # metres per pixel -> slope
+    dhx = (np.roll(hm, -1, 1) - np.roll(hm, 1, 1)) / 2.0
+    dhy = (np.roll(hm, -1, 0) - np.roll(hm, 1, 0)) / 2.0
+    n = np.stack([-dhx, dhy, np.ones_like(hm)], -1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    arm = np.stack([ao, rough, np.zeros_like(rough)], -1)
+    return {"diff": col, "nor": n * 0.5 + 0.5, "rough": rough, "arm": arm, "disp": disp, "relief_m": hi - lo, "rosettes": laid}
+
+
+GENERATED = {
+    "big_sur_river_rock": {"make": river_rock, "tile_m": 1.6, "note": "rounded Big Sur River cobbles in mortar"},
+    "big_sur_living_roof": {"make": living_roof, "tile_m": 1.2, "version": 1, "note": "stonecrop and moss on a green roof, late summer"},
+}
 
 
 def write(asset: str, root: Path, resolution: str = "2k", log=print) -> dict:
@@ -220,7 +328,7 @@ def write(asset: str, root: Path, resolution: str = "2k", log=print) -> dict:
     g = GENERATED[asset]
     px = {"1k": 1024, "2k": 2048, "4k": 4096}[resolution]
     d = root / "textures" / asset
-    stamp = {"version": VERSION, "px": px, "tile_m": g["tile_m"]}
+    stamp = {"version": g.get("version", VERSION), "px": px, "tile_m": g["tile_m"]}
     files = {k: d / f"{asset}_{k}_{resolution}.{'png' if k in ('nor', 'disp') else 'jpg'}" for k in ("diff", "nor", "rough", "arm", "disp")}
     stamp_path = d / "made.json"
     if not (stamp_path.exists() and json.loads(stamp_path.read_text()) == stamp and all(f.exists() for f in files.values())):

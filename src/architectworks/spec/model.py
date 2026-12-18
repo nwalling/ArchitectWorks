@@ -77,7 +77,7 @@ class TextureRef(Strict):
     for a surface no photo library has."""
 
     polyhaven: str | None = Field(None, pattern=r"^[a-z0-9_]+$", description="asset id on polyhaven.com")
-    generated: Literal["big_sur_river_rock"] | None = Field(None, description="a set made by `aw assets` instead of downloaded")
+    generated: Literal["big_sur_river_rock", "big_sur_living_roof"] | None = Field(None, description="a set made by `aw assets` instead of downloaded")
     tile: Length | None = Field(None, description="real-world width of one repeat; default: the asset's own")
     resolution: Literal["1k", "2k", "4k"] = "2k"
     tint: float = Field(0.0, ge=0.0, le=1.0, description="how far to pull the texture's hue toward the material colour")
@@ -415,6 +415,45 @@ class OutlineCircle(Strict):
     radius: Length
 
 
+# Big Sur natives modelled here (architectworks.natives, blendgen/nativeplants.py)
+NativePlant = Literal["dudleya_farinosa", "dudleya_caespitosa", "hesperoyucca_whipplei", "sedum_spathulifolium", "eriogonum_latifolium"]
+
+
+class RoofPlant(Strict):
+    """Plants set into a living roof's mat, in drifts."""
+
+    polyhaven: str | None = Field(None, pattern=r"^[a-z0-9_]+$", description="model id on polyhaven.com")
+    native: NativePlant | None = Field(None, description="a Big Sur native modelled here")
+    per_m2: float = Field(gt=0, description="plants per square metre of plantable roof")
+    scale: tuple[float, float] = (0.8, 1.2)
+    spacing: Length = Field(Fraction(0), description="least distance between two plants on the roof, of any kind, when this one is placed")
+    drift: Length = Field(Fraction(0), description="plants come in drifts about this far across; 0 scatters them evenly")
+    note: str | None = None
+
+    @model_validator(mode="after")
+    def _one_model(self):
+        if (self.polyhaven is None) == (self.native is None):
+            raise ValueError("a roof plant is either polyhaven: <id> or native: <id>")
+        return self
+
+    @property
+    def model(self) -> str:
+        return self.polyhaven or self.native
+
+
+class LivingRoof(Strict):
+    """A green roof: the roof type's material is the planted mat (moss and
+    stonecrop over a thin growing medium); these plants stand in it. They
+    keep ``margin`` clear of the roof's edges, of anything standing through
+    it, and ``eave`` clear of a higher roof's eave."""
+
+    plants: list[RoofPlant] = []
+    margin: Length = Field(Fraction(6), description="clear of the roof's edges, flue flashings and skylight curbs")
+    eave: Length = Field(Fraction(10), description="clear of where a higher roof comes down onto this one")
+    seed: int = 1
+    src: Source
+
+
 class FlatRoofSkylight(TypeRef):
     """A glass skylight standing on a flat roof. A gable has glass on both
     slopes and triangular ends; a shed has one slope, a back and two
@@ -447,6 +486,7 @@ class FlatRoof(Strict):
     trim: bool = Field(True, description="cut away wherever another roof is above this one")
     skylights: list[FlatRoofSkylight] = []
     fascia: str | None = Field(None, description="a beam type run round the drawn edge (not where it is cut back), standing 1\" proud of the roof as a gravel stop")
+    living: LivingRoof | None = Field(None, description="a green roof: plants set into the roof's planted mat")
     src: Source
 
 
@@ -585,10 +625,6 @@ class SiteTerrain(Strict):
     hills: Length = Field(Fraction(0), description="invented: height of the far hills")
     seed: int = 1
     ground: str = Field(description="material id of the ground")
-
-
-# Big Sur natives modelled here (architectworks.natives, blendgen/nativeplants.py)
-NativePlant = Literal["dudleya_farinosa", "dudleya_caespitosa", "hesperoyucca_whipplei", "sedum_spathulifolium", "eriogonum_latifolium"]
 
 
 class SitePlanting(Strict):
@@ -748,6 +784,8 @@ class BuildingSpec(Strict):
                 for sk in el.skylights:
                     type_ok(sk.type, "panel", w)
                     type_ok(sk.frame, "beam", w)
+                if el.living is not None:
+                    src_ok(el.living.src, f"{w}.living")
                 continue
             if el.center not in self.control:
                 errors.append(f"{w}: unknown control point {el.center!r}")

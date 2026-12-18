@@ -69,7 +69,7 @@ def resolve(spec: BuildingSpec, *, marker: bool = True) -> dict[str, Any]:
     # where elements meet, cut the pieces to fit round one another
     fit_pieces(model, {el.id: model.points[el.id] for el in spec.elements if el.pattern == "radial_pavilion"})
     build_floors(spec, model)
-    site = resolve_site(spec, model.footprints, model.points, model.outdoor)
+    site = resolve_site(spec, model.footprints, model.points, model.outdoor, model.roof_planting)
 
     materials = {
         m.unreal: {
