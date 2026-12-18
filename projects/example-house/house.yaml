@@ -233,6 +233,17 @@ types:
       material: redwood
       collision: false
       src: {sheet: D-1, basis: dimensioned, quote: "CONT. BLK. CUT FROM 2x4", note: fills from the top of header up to the glass between the rafters}
+    deck_2x6:
+      kind: beam
+      section: [5 1/2", 1 1/2"]
+      material: redwood
+      src: {basis: assumed, quote: "ALL FRAMING LUMBER TO BE #2 CLOSE GRAIN REDWOOD", note: "2x6 redwood decking on edge-sawn faces, 1/4\" gaps; the drawings show no decks (owner's direction)"}
+    deck_rim_2x10:
+      kind: beam
+      section: [1 1/2", 9 1/4"]
+      material: redwood
+      collision: false
+      src: {basis: assumed, note: "a 2x10 rim under the decks' outer edge, carried a few inches into the ground so the deck stands as a clean step"}
     trellis_bracket:
       kind: beam
       section: [4", 4"]
@@ -789,6 +800,38 @@ elements:
     frame: door_frame
     header: {type: header_6x6, top: t_o_header}
     src: {sheet: foundation, basis: rule, confidence: medium, note: glazing drawn between these two points}
+  - id: deck_n
+    pattern: deck
+    name: Deck outside the two north pavilions
+    floor: ff_bedroom
+    type: deck_2x6
+    rim: deck_rim_2x10
+    width: 4'-0"
+    runs:
+      - [pav_tr.v5, pav_tr.v0, pav_tr.v1, pav_tr.v2, pav_tl.v0, pav_tl.v1, pav_tl.v2, pav_tl.v3]
+    src: {basis: assumed, confidence: low,
+          note: "owner's direction: low redwood decking at the floor outside the glazed walls, a little past the trellis (3'-4\" from the column line), so the house sits on a clean edge; not on the drawings"}
+  - id: deck_court
+    pattern: deck
+    name: Deck round the east court and the south-east pavilion
+    floor: ff_bedroom
+    type: deck_2x6
+    rim: deck_rim_2x10
+    width: 4'-0"
+    runs:
+      - [pav_br.v5, pav_br.v0, pav_br.v1, pav_br.v2, pav_center.v5, pav_center.v0, pav_center.v1, pav_center.v2, pav_living.v5, pav_living.v0, pav_living.v1, pav_tl.arc0.start]
+    src: {basis: assumed, confidence: low,
+          note: "owner's direction, as deck_n: along the glass of the south-east, center and living pavilions and the glass links between them, which face the court"}
+  - id: deck_w
+    pattern: deck
+    name: Deck outside the stair hall's west glass
+    floor: ff_bedroom
+    type: deck_2x6
+    rim: deck_rim_2x10
+    width: 4'-0"
+    runs:
+      - [pav_living.arc0.start, tower_stair.end]
+    src: {basis: assumed, confidence: low, note: "owner's direction, as deck_n: outside the glass link between the living room and the stair tower"}
 
 site:
   location: {latitude: 36.2363992, longitude: -121.8046877, utc_offset: -7, note: "Big Sur, California (the map link the owner sent): a bench on the coast ridge above Pfeiffer Beach, 159 m up; the canyon falls away north of the pad, the Pacific below to the south-west"}

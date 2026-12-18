@@ -478,7 +478,34 @@ class Flue(Strict):
     src: Source
 
 
-Element = Annotated[RadialPavilion | StoneRing | RoundMass | Link | FlatRoof | Flue | Member, Field(discriminator="pattern")]
+class Deck(Strict):
+    """Low decking outside glazed walls, its top at the floor. Each run is a
+    chain of points along the glazing line; the deck lies on the side of the
+    chain away from the floor slab. Boards run parallel to each stretch of
+    wall, laid from the outer edge in, and meet the next stretch's boards on
+    the mitre; the last board is ripped to meet the slab. A rim board runs
+    under the outer edge and down into the ground."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    pattern: Literal["deck"]
+    name: str | None = None
+    floor: str = Field(description="level id: the top of the boards")
+    type: str = Field(description="a beam type: the board's width and thickness")
+    gap: Length = Field(Fraction(1, 4), description="between boards")
+    width: Length = Field(description="out from the glazing line to the deck's outer edge")
+    rim: str | None = Field(None, description="beam type of the rim board under the outer edge: thickness and depth")
+    runs: list[list[PointRef]] = Field(min_length=1, description="chains of named points or plan coordinates along the glazing line")
+    src: Source
+
+    @model_validator(mode="after")
+    def _runs(self) -> "Deck":
+        for run in self.runs:
+            if len(run) < 2:
+                raise ValueError(f"deck {self.id}: a run needs two or more points")
+        return self
+
+
+Element = Annotated[RadialPavilion | StoneRing | RoundMass | Link | FlatRoof | Flue | Member | Deck, Field(discriminator="pattern")]
 
 
 # ---- checks and open items --------------------------------------------------
@@ -517,7 +544,7 @@ class OpenItem(Strict):
 
 
 class Floors(Strict):
-    gap_fill: Length = Field(Fraction(0), description="close gaps narrower than twice this between footprints on one level")
+    gap_fill: Length = Field(Fraction(0), description="close gaps narrower than twice this between footprints on one level, where a flat roof covers them")
 
 
 class SiteLocation(Strict):
@@ -710,6 +737,10 @@ class BuildingSpec(Strict):
             if isinstance(el, Member):
                 type_ok(el.type, "beam", w)
                 level_ok(el.top, w)
+                continue
+            if isinstance(el, Deck):
+                type_ok(el.type, "beam", w)
+                type_ok(el.rim, "beam", w)
                 continue
             if isinstance(el, FlatRoof):
                 type_ok(el.type, "roof", w)

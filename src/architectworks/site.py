@@ -40,7 +40,7 @@ def plan_direction(true_north_deg: float, azimuth_deg: float) -> tuple[float, fl
     return math.cos(a), math.sin(a)
 
 
-def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = None) -> dict[str, Any] | None:
+def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = None, outdoor: list | None = None) -> dict[str, Any] | None:
     site = spec.site
     if site is None:
         return None
@@ -57,7 +57,8 @@ def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = Non
     datum = spec.levels[spec.datum].elev
     az, el = sun_position(site.location.latitude, site.location.longitude, site.location.utc_offset, site.sun.date, site.sun.time)
     sx, sy = plan_direction(site.true_north, az)
-    outline = unary_union([fp.polygon for fp in footprints]).buffer(0.3).simplify(0.05)
+    # the building and its decks: planting keeps off both
+    outline = unary_union([fp.polygon for fp in footprints] + list(outdoor or [])).buffer(0.3).simplify(0.05)
     # exteriors and holes alike: an enclosed courtyard is outside the building
     rings = [list(map(list, r.coords)) for g in getattr(outline, "geoms", [outline]) for r in (g.exterior, *g.interiors)]
     return {

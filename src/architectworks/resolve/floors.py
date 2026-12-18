@@ -1,8 +1,10 @@
 """Floor slabs: one per level, from the footprints of every element on it.
 
 Footprints on a level are unioned; gaps narrower than twice ``floors.gap_fill``
-are closed (the corridors and halls between pavilions); then every other
-level's footprints are cut away, so a sunken room keeps its own lower slab.
+are closed (the corridors and halls between pavilions), but only where a roof
+covers the gap, so an open court between rooms stays open ground; then every
+other level's footprints are cut away, so a sunken room keeps its own lower
+slab, and so are the decks, which run in to the glass over the slab's lip.
 """
 
 from __future__ import annotations
@@ -56,25 +58,41 @@ def extrude(poly: Polygon, z0: float, z1: float) -> g.Mesh:
     return g.Mesh(verts, faces, [0] * len(faces)).oriented_outward()
 
 
+def slab_shapes(spec: BuildingSpec, footprints: list, covered: list | None = None, outdoor: list | None = None) -> list[tuple[str, str, list[Polygon], list]]:
+    """(level, slab type, polygons, footprints) for every slab: the union of
+    the footprints on a level, narrow gaps closed (only within ``covered``,
+    the plan areas under a roof, when given), other levels and the
+    ``outdoor`` areas (decks) cut away."""
+    gap = to_metres(spec.floors.gap_fill)
+    by_level: dict[tuple[str, str], list] = defaultdict(list)
+    for fp in footprints:
+        by_level[(fp.level, fp.slab_type)].append(fp)
+    raw = {key: unary_union([fp.polygon for fp in fps]) for key, fps in by_level.items()}
+    out = []
+    for (level, slab_type), fps in sorted(by_level.items()):
+        shape = raw[(level, slab_type)]
+        if gap > 0:
+            closed = shape.buffer(gap, quad_segs=8, join_style="mitre").buffer(-gap, quad_segs=8, join_style="mitre")
+            if covered:
+                closed = closed.intersection(unary_union(covered))
+            shape = closed.union(shape)
+        others = [raw[k] for k in raw if k[0] != level]
+        if others:
+            shape = shape.difference(unary_union(others))
+        shape = shape.buffer(0)
+        if outdoor:
+            shape = shape.difference(unary_union(outdoor))
+        parts = list(shape.geoms) if isinstance(shape, MultiPolygon) else [shape]
+        out.append((level, slab_type, [p.simplify(0.002) for p in parts if p.area > 0.05], fps))
+    return out
+
+
 def build_floors(spec: BuildingSpec, model: Model) -> None:
     if not model.footprints:
         return
     prefix = f"SM_{spec.building.code}"
     gap = to_metres(spec.floors.gap_fill)
-    by_level: dict[tuple[str, str], list] = defaultdict(list)
-    for fp in model.footprints:
-        by_level[(fp.level, fp.slab_type)].append(fp)
-    raw = {key: unary_union([fp.polygon for fp in fps]) for key, fps in by_level.items()}
-    for (level, slab_type), fps in sorted(by_level.items()):
-        shape = raw[(level, slab_type)]
-        if gap > 0:
-            shape = shape.buffer(gap, quad_segs=8, join_style="mitre").buffer(-gap, quad_segs=8, join_style="mitre").union(shape)
-        others = [raw[k] for k in raw if k[0] != level]
-        if others:
-            shape = shape.difference(unary_union(others))
-        shape = shape.buffer(0)
-        parts = list(shape.geoms) if isinstance(shape, MultiPolygon) else [shape]
-        parts = [p.simplify(0.002) for p in parts if p.area > 0.05]
+    for level, slab_type, parts, fps in slab_shapes(spec, model.footprints, model.covered, model.outdoor):
         t = spec.types.components[slab_type]
         z_f = to_metres(spec.levels[level].elev - spec.levels[spec.datum].elev)
         thick = to_metres(t.thickness)
@@ -97,7 +115,7 @@ def build_floors(spec: BuildingSpec, model: Model) -> None:
                 element="floors",
                 basis=basis,
                 confidence="medium" if basis == "rule" else "low",
-                source={"basis": basis, "note": f"footprints of {', '.join(fp.element for fp in fps)}" + (f"; gaps under {2 * gap:.2f} m closed" if gap > 0 else "")},
+                source={"basis": basis, "note": f"footprints of {', '.join(fp.element for fp in fps)}" + (f"; gaps under {2 * gap:.2f} m closed" + (" where roofed" if model.covered else "") if gap > 0 else "")},
             )
         )
         model.derived.setdefault("floors", {})[level] = {"area_m2": round(sum(p.area for p in parts), 3), "parts": len(parts)}

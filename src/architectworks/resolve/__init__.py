@@ -10,6 +10,7 @@ from architectworks.geom import mesh as g
 from architectworks.geom.xform import frame, rotation_z, matmul, translation
 from architectworks.resolve.checks import run_spec_checks
 from architectworks.resolve.clean import fit_pieces
+from architectworks.resolve.decks import expand_deck
 from architectworks.resolve.model import CATEGORIES, Model, Placement
 from architectworks.resolve.elements import expand_flue, expand_link, expand_member, expand_round_mass, expand_stone_ring
 from architectworks.resolve.floors import build_floors
@@ -33,10 +34,12 @@ EXPANDERS = {
     "flue": expand_flue,
     "flat_roof": expand_flat_roof,
     "member": expand_member,
+    "deck": expand_deck,
 }
 # Links refer to points other elements define; flat roofs are trimmed by
-# every roof placed before them. Both go last, flat roofs after links.
-ORDER = {"link": 1, "member": 1, "flat_roof": 2}
+# every roof placed before them; decks keep off the floor slabs, so they wait
+# for every footprint. Links, then flat roofs, then decks.
+ORDER = {"link": 1, "member": 1, "flat_roof": 2, "deck": 3}
 
 
 def marker_mesh() -> tuple[g.Mesh, list[g.Mesh]]:
@@ -66,7 +69,7 @@ def resolve(spec: BuildingSpec, *, marker: bool = True) -> dict[str, Any]:
     # where elements meet, cut the pieces to fit round one another
     fit_pieces(model, {el.id: model.points[el.id] for el in spec.elements if el.pattern == "radial_pavilion"})
     build_floors(spec, model)
-    site = resolve_site(spec, model.footprints, model.points)
+    site = resolve_site(spec, model.footprints, model.points, model.outdoor)
 
     materials = {
         m.unreal: {

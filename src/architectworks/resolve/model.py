@@ -134,6 +134,10 @@ class Model:
         self.derived: dict[str, dict[str, Any]] = {}
         self.points: dict[str, tuple[float, float]] = {}
         self.footprints: list[Footprint] = []
+        # decked or paved ground outside the footprints (shapely polygons): kept clear of planting, no slab under it
+        self.outdoor: list[Any] = []
+        # plan areas a flat roof encloses (shapely polygons): the floor may close gaps there
+        self.covered: list[Any] = []
 
     def _validate(self, name: str, mesh: Mesh, collision: list[Mesh]) -> None:
         if not is_closed(mesh):

@@ -88,6 +88,8 @@ def plan_outlines(resolved: dict[str, Any], categories=("Envelope", "Structure")
         c = comps[p["component"]]
         if p["category"] not in categories or "Rafter" in c["name"] or "Header" in c["name"] or "Ring" in c["name"] or "Sill" in c["name"]:
             continue
+        if ".deck." in p["id"]:  # decks are the owner's addition: not on the foundation plan
+            continue
         verts = [_apply(p["matrix"], v) for v in c["mesh"]["verts"]]
         zmin = min(v[2] for v in verts)
         if zmin > 1.0:  # trellis, lantern, trim: not standing on a floor, not on a foundation plan

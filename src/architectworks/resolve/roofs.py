@@ -80,6 +80,7 @@ def expand_flat_roof(spec: BuildingSpec, el: FlatRoof, model: Model) -> None:
         shape = shape.union(Point(*_point(model, c.center, f"{el.id}.circles")).buffer(to_metres(c.radius), quad_segs=16))
     drawn = shape.area
     shape_drawn = shape
+    model.covered.append(Polygon(outline).buffer(0))  # the drawn outline, not the overhanging circles: the floor under it
     z_top = _z(spec, el.top)
     thick = to_metres(t.thickness)
     # each skylight stands over an opening through the roof and its ceiling
