@@ -46,9 +46,11 @@ def _unit(x: float, y: float) -> tuple[float, float]:
     return x / n, y / n
 
 
-def run_zones(pts: list[tuple[float, float]], side: int, width: float) -> list[Polygon]:
+def run_zones(pts: list[tuple[float, float]], side: int, width: float, end_dirs: dict[int, tuple[float, float]] | None = None) -> list[Polygon]:
     """Mitred bands, one per stretch, ``width`` out from the chain on ``side``
-    (+1 left of travel, -1 right)."""
+    (+1 left of travel, -1 right). ``end_dirs`` gives, for either end of the
+    chain, a direction to cut that end along instead of square."""
+    end_dirs = end_dirs or {}
     dirs = [_unit(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:])]
     normals = [(-side * dy, side * dx) for dx, dy in dirs]
 
@@ -61,6 +63,11 @@ def run_zones(pts: list[tuple[float, float]], side: int, width: float) -> list[P
             c = mx * n_here[0] + my * n_here[1]
             if c >= MIN_MITRE_COS:
                 return px + mx * width / c, py + my * width / c
+        elif i_vertex in end_dirs:
+            ux, uy = end_dirs[i_vertex]
+            c = ux * n_here[0] + uy * n_here[1]
+            if c >= MIN_MITRE_COS:
+                return px + ux * width / c, py + uy * width / c
         return px + n_here[0] * width, py + n_here[1] * width
 
     zones = []
@@ -104,8 +111,15 @@ def expand_deck(spec: BuildingSpec, el: Deck, model: Model) -> None:
             raise ValueError(f"{el.id}: run {i_run} has slab on both sides or neither; cannot tell which side is outside")
         side = 1 if score > 0 else -1
 
+        # ends cut on a pavilion's radial line through the end vertex
+        end_dirs = {}
+        for i_end, ref in ((0, run[0]), (len(run) - 1, run[-1])):
+            if isinstance(ref, str) and ref in el.radial_ends:
+                cx, cy = point(ref.rsplit(".", 1)[0])
+                end_dirs[i_end] = _unit(pts[i_end][0] - cx, pts[i_end][1] - cy)
+
         run_area = []
-        for i_zone, zone in enumerate(run_zones(pts, side, width)):
+        for i_zone, zone in enumerate(run_zones(pts, side, width, end_dirs)):
             lip = zone.intersection(run_zones(pts[i_zone : i_zone + 2], side, LAP_M)[0])
             zone = zone.difference(slab.difference(lip)).difference(laid)
             zone = unary_union([p for p in _polys(zone) if p.area > 1e-4])

@@ -8,6 +8,8 @@ and on what basis.
 
 from __future__ import annotations
 
+import re
+
 from fractions import Fraction
 from typing import Annotated, Any, Literal
 
@@ -200,6 +202,16 @@ class DoorSpec(TypeRef):
     panels: Literal[1, 2] = 1
 
 
+class GlazedReturnSpec(TypeRef):
+    """Fixed glass closing the slot between a glazed run's end column and a
+    stone arc that ends just beyond it: a pane on the column's radial line
+    from the column out to the wall's inside face, its head under the roof's
+    barge beam, held where it meets the masonry by a bracket of ``frame``."""
+
+    ends: list[Literal["start", "end"]] = Field(min_length=1)
+    frame: str | None = Field(None, description="beam type of the bracket at the wall and the sill at the floor")
+
+
 class StoneArcSpec(TypeRef):
     """A masonry arc about the pavilion's center point. Angles are plan
     angles, counter-clockwise from +X; the arc runs from ``start`` to ``end``."""
@@ -209,6 +221,7 @@ class StoneArcSpec(TypeRef):
     end: Angle
     top: str = Field(description="level id of the top of masonry")
     returns: bool = Field(False, description="add straight returns from the arc ends to the nearest columns")
+    glazed_returns: GlazedReturnSpec | None = Field(None, description="fixed glass from an end column out to the arc, where the arc ends beyond the column")
     segments_per_90: int = Field(24, ge=4)
 
 
@@ -237,6 +250,7 @@ class ConicalRoofSpec(Strict):
     nominal_pitch: Angle | None = Field(None, description="pitch stated in a general note, for cross-checking")
     down_to: str | None = Field(None, description="level id: where the roof's edge runs along the plan's sides rather than over a stone arc, it carries on down past them until its top reaches this level, to sit flush on the flat roofs round the pavilion")
     end_wall: EndWallSpec | None = Field(None, description="with span: arcs, a wall (a panel type) under each cut edge of the cone, from the lantern or the flat roofs up to the roof")
+    barge: TypeRef | None = Field(None, description="a beam type capping each cut edge of the cone, from the ring down to the eave or onto the flat roofs, its top flush with the roofing; at the ends of a glazed run it stands in for the hip rafter")
     src: Source
 
 
@@ -535,6 +549,7 @@ class Deck(Strict):
     width: Length = Field(description="out from the glazing line to the deck's outer edge")
     rim: str | None = Field(None, description="beam type of the rim board under the outer edge: thickness and depth")
     runs: list[list[PointRef]] = Field(min_length=1, description="chains of named points or plan coordinates along the glazing line")
+    radial_ends: list[str] = Field([], description="run ends at these pavilion vertices (pav.vK) are cut on the pavilion's radial line through the vertex, the corner's mitre, rather than square, so the deck runs on past the column out to the wall beyond it")
     src: Source
 
     @model_validator(mode="after")
@@ -542,6 +557,10 @@ class Deck(Strict):
         for run in self.runs:
             if len(run) < 2:
                 raise ValueError(f"deck {self.id}: a run needs two or more points")
+        ends = {r for run in self.runs for r in (run[0], run[-1]) if isinstance(r, str)}
+        for name in self.radial_ends:
+            if name not in ends or not re.fullmatch(r"[a-z][a-z0-9_]*\.v\d+", name):
+                raise ValueError(f"deck {self.id}: radial end {name!r} is not a pavilion vertex at the end of a run")
         return self
 
 

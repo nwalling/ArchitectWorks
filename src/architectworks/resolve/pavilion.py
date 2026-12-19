@@ -535,24 +535,41 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
     if roof.conical.end_wall is not None and roof.conical.span == "arcs":
         _end_walls(c, ranges, r_ring, z_rt, cone_z, eave_radius)
 
+    def drop(theta: float | None) -> float:
+        """Depth of the rafters below the roof's underside, measured plumb."""
+        return d_r / math.cos(math.atan(tan_at(theta)))
+
+    t_f = to_metres(c.ctype(roof.eave.fascia).section[0]) if roof.eave is not None else 0.0
+
+    # ---- barge beams capping the cone's cut edges ----
+    barged: set[int] = set()  # glazed vertices whose hip the barge stands in for
+    if roof.conical.barge is not None:
+        barged = _barges(c, ranges, glazed_vertices, arcs, r_ring, cone_z, eave_radius, t_v, drop, t_f, ring)
+
     # ---- eave trim: fascia over the rafter tails, frieze from wall to roof ----
     if roof.eave is not None:
         ev = roof.eave
         fas_t = c.ctype(ev.fascia)
-        t_f, d_f = (to_metres(v) for v in fas_t.section)
-        z_lo_drop = d_r / math.cos(slope)
+        d_f = to_metres(fas_t.section[1])
         fas_meshes, fri_meshes = [], []
         for i, (a, a0, a1) in enumerate(arcs):
-            seg = segments_for(a1 - a0, a.segments_per_90)
-            R_e = c.ctype(a.type).wall_radii(to_metres(a.radius_outside), to_metres)[1] + eave_overhang
-            z_e0 = cone_z(R_e)
-            fas_meshes.append(g.annular_sector(R_e, R_e + t_f, a0, a1, seg, min(z_e0 - z_lo_drop, z_e0 + t_v - d_f), z_e0 + t_v))
-            if ev.frieze is not None:
-                R_in, R_out, _ = c.ctype(a.type).wall_radii(to_metres(a.radius_outside), to_metres)
-                z_w = tops[i]
-                if cone_z(R_out) > z_w + 1e-4:
-                    sections = [g.radial_section(t, [(R_in, z_w), (R_out, z_w), (R_out, cone_z(R_out)), (R_in, cone_z(R_in))]) for t in g.angles(a0, a1, seg)]
-                    fri_meshes.append(g.loft(sections))
+            R_in, R_out, _ = c.ctype(a.type).wall_radii(to_metres(a.radius_outside), to_metres)
+            R_e = R_out + eave_overhang
+            # only as far as the roof reaches, and following it where it eases
+            for s0, s1 in clip_span(a0, a1, ranges):
+                seg = segments_for(s1 - s0, a.segments_per_90)
+                ts = g.angles(s0, s1, seg)
+                fas = []
+                for t in ts:
+                    z_e0 = cone_z(R_e, t)
+                    lo = min(z_e0 - drop(t), z_e0 + t_v - d_f)
+                    fas.append(g.radial_section(t, [(R_e, lo), (R_e + t_f, lo), (R_e + t_f, z_e0 + t_v), (R_e, z_e0 + t_v)]))
+                fas_meshes.append(g.loft(fas))
+                if ev.frieze is not None:
+                    z_w = tops[i]
+                    if min(cone_z(R_out, t) for t in ts) > z_w + 1e-4:
+                        sections = [g.radial_section(t, [(R_in, z_w), (R_out, z_w), (R_out, cone_z(R_out, t)), (R_in, cone_z(R_in, t))]) for t in ts]
+                        fri_meshes.append(g.loft(sections))
         ev_src = src_dict(ev.src)
         if fas_meshes:
             mat, nanite = c.material(fas_t)
@@ -577,6 +594,8 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
 
     if roof.glazed is not None:
         for k in glazed_vertices:
+            if k in barged:
+                continue
             rafter(f"rafter.hip.v{k % c.n}", c.vertex(k, z=z_e), c.vertex(k, r=r_ring, z=z_rt), "rule")
         if roof.rafters.glazed_midspan:
             for k in G:
@@ -600,6 +619,11 @@ def _roof(c: Ctx, G: list[int], glazed_vertices: list[int], rest: tuple[float, f
         suffix = "" if len(arcs) == 1 else str(i)
         sill_name = model.unique(f"{c.prefix}_{camel(eid)}_Sill{suffix}", "Structure", sill_mesh, s_mat, [], s_nan, c.tsrc(roof.sill.type), uv="cylinder")
         c.place(f"sill{suffix}", sill_name, rotation_z(0.0), sill_t.src.basis, sill_t.src.confidence, c.tsrc(roof.sill.type))
+
+    # ---- fixed glass from the end columns out to the stone ----
+    for i, (a, a0, a1) in enumerate(arcs):
+        if a.glazed_returns is not None:
+            _glazed_returns(c, a, a0, a1, glazed_vertices, lambda r, th: cone_z(r, th) + t_v)
 
     # ---- compression ring and skylight ----
     if roof.lantern is not None:
@@ -675,6 +699,118 @@ def close_check(cid: str, what: str, measured: float, expected: float, tol: floa
 
 
 # ---- end walls -----------------------------------------------------------------------
+
+
+def clip_span(a0: float, a1: float, ranges) -> list[tuple[float, float]]:
+    """The parts of the arc a0..a1 that lie within the given angle ranges,
+    in the arc's own unwrapped angles."""
+    out = []
+    for b0, b1 in ranges:
+        for shift in (-360.0, 0.0, 360.0):
+            s0, s1 = max(a0, b0 + shift), min(a1, b1 + shift)
+            if s1 - s0 > 1e-6:
+                out.append((s0, s1))
+    return sorted(out)
+
+
+def _barges(c: Ctx, ranges, glazed_vertices: list[int], arcs, r_ring: float, cone_z, eave_radius, t_v: float, drop, t_f: float, ring) -> set[int]:
+    """A redwood beam over each cut edge of the cone, capping it: in the
+    vertical plane of the cut, centred on it, its top flush with the top of
+    the roofing and as deep as the roofing and its rafters, from the
+    compression ring down to the eave, where it covers the end of the
+    fascia, or onto the flat roofs the cone comes down to. At the ends of a
+    glazed run the cut is the glass roof's last hip, and the barge carries
+    that hip on down past the column to the eave. Returns the glazed
+    vertices whose hip rafter it stands in for."""
+    el, model, br = c.el, c.model, c.el.roof.conical.barge
+    t = c.ctype(br.type)
+    w = to_metres(t.section[0])
+    w_ring = to_metres(c.ctype(ring.type).section[0])
+    mat, nanite = c.material(t)
+    src = src_dict(br.src, type=br.type) if br.src else c.tsrc(br.type)
+    ends = {}
+    if glazed_vertices and el.roof.conical.span == "rest":
+        ends = {round(glazed_vertices[-1] * c.step, 6) % 360.0: glazed_vertices[-1], round(glazed_vertices[0] * c.step, 6) % 360.0: glazed_vertices[0]}
+    barged: set[int] = set()
+    n = 0
+    for b0, b1 in ranges:
+        if b1 - b0 >= 360.0 - 1e-6:
+            continue
+        for theta in (b0, b1):
+            R_e = eave_radius(theta)
+            over_arc = any(in_span(theta % 360.0, a0, a1) for _, a0, a1 in arcs)
+            R_far = R_e + (t_f if over_arc and c.el.roof.eave is not None else 0.0)
+            r0 = r_ring - w_ring  # into the ring's band, which trims it
+            D = t_v + drop(theta)
+
+            def top(r: float) -> float:
+                return cone_z(min(r, R_e), theta) + t_v
+
+            outline = [(r0, top(r0)), (R_e, top(R_e))] + ([(R_far, top(R_e))] if R_far > R_e + 1e-6 else [])
+            outline += [(r, z - D) for r, z in reversed(outline)]
+            u = g.polar(1.0, theta)
+            v = g.polar(1.0, theta + 90.0)
+            poly = [(r * u[0] - v[0] * w / 2, r * u[1] - v[1] * w / 2, z) for r, z in outline]
+            mesh = g.plate(poly, w, up=v)
+            k = ends.get(round(theta, 6) % 360.0)
+            pid = f"barge.v{k % c.n}" if k is not None else f"barge.{n}"
+            name = model.unique(f"{c.prefix}_{camel(el.id)}_Barge{n}", "Structure", mesh, mat, [], nanite, src)
+            c.place(pid, name, rotation_z(0.0), src.get("basis", "rule"), src.get("confidence", "medium"), src)
+            if k is not None:
+                barged.add(k)
+            n += 1
+    model.derived.setdefault(el.id, {})["barges"] = n
+    return barged
+
+
+def _glazed_returns(c: Ctx, a: StoneArcSpec, a0: float, a1: float, glazed_vertices: list[int], roof_top) -> None:
+    """Fixed glass on an end column's radial line, from the column out into
+    the stone wall's inside face, its head run up to the top of the roofing
+    for the barge and the roof to trim, with a bracket where it meets the
+    masonry and a sill on the floor (foundation plan: "... where glass
+    intersects mas. wall (typ.)")."""
+    el, model, gr = c.el, c.model, a.glazed_returns
+    wall_t = c.ctype(a.type)
+    R_in = wall_t.wall_radii(to_metres(a.radius_outside), to_metres)[0]
+    col_t = c.ctype(el.columns.type)
+    profile = [(to_metres(x), to_metres(y)) for x, y in c.spec.types.profiles[col_t.profile].points]
+    col_outer = g.ray_exit(profile, (0.0, 1.0))  # the radial direction, in the column's frame
+    pane_t = c.ctype(gr.type)
+    t_p = to_metres(pane_t.thickness)
+    rebate = 0.5 * INCH
+    into_wall = INCH
+    src = src_dict(gr.src, type=gr.type) if gr.src else c.tsrc(gr.type)
+    verts = {k % c.n for k in glazed_vertices}
+    for end in gr.ends:
+        ang = a0 if end == "start" else a1
+        k = round(ang / c.step)
+        if k % c.n not in verts or abs(ang - k * c.step) > 0.5 * c.step:
+            raise ValueError(f"{el.id}: the arc's {end} is not beside a glazed column, so it has no glass return")
+        theta = k * c.step
+        r0, r1 = c.R_c + col_outer - rebate, R_in + into_wall
+        if r1 <= r0 + INCH:
+            continue  # the column already meets the wall
+        u = g.polar(1.0, theta)
+        v = g.polar(1.0, theta + 90.0)
+
+        def slab(ra: float, rb: float, za: float, thick: float, head: bool = True) -> Mesh:
+            pts = [(ra, za), (rb, za)] + ([(rb, roof_top(rb, theta)), (ra, roof_top(ra, theta))] if head else [(rb, za + thick[1]), (ra, za + thick[1])])
+            th = thick[0] if isinstance(thick, tuple) else thick
+            poly = [(r * u[0] - v[0] * th / 2, r * u[1] - v[1] * th / 2, z) for r, z in pts]
+            return g.plate(poly, th, up=v)
+
+        pane = slab(r0, r1, 0.0, t_p)
+        mat, nanite = c.material(pane_t)
+        name = model.unique(f"{c.prefix}_{camel(el.id)}_ReturnGlass{k % c.n}", "Envelope", pane, mat, [], nanite, src)
+        c.place(f"pane.v{k % c.n}", name, rotation_z(0.0), src.get("basis", "rule"), src.get("confidence", "medium"), src)
+        if gr.frame is not None:
+            fr_t = c.ctype(gr.frame)
+            fw, fd = (to_metres(x) for x in fr_t.section)
+            bracket = slab(R_in - fw, R_in + into_wall, 0.0, fd)
+            sill = slab(r0, R_in - fw, 0.0, (fd, fw), head=False)
+            f_mat, f_nan = c.material(fr_t)
+            fname = model.unique(f"{c.prefix}_{camel(el.id)}_ReturnFrame{k % c.n}", "Envelope", g.merge([bracket, sill]), f_mat, [], f_nan, c.tsrc(gr.frame))
+            c.place(f"frame.v{k % c.n}", fname, rotation_z(0.0), src.get("basis", "rule"), src.get("confidence", "medium"), c.tsrc(gr.frame))
 
 
 def _end_walls(c: Ctx, ranges, r_ring: float, z_rt: float, cone_z, eave_radius) -> None:

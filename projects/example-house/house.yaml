@@ -265,6 +265,12 @@ types:
       material: redwood
       collision: false
       src: {sheet: D-1, basis: dimensioned, quote: "2x2 TRELLIS @ 2'-0\" O.C."}
+    barge_6x:
+      kind: beam
+      section: [6", 10 1/2"]
+      material: redwood
+      collision: false
+      src: {basis: rule, note: "owner's direction: a thick redwood beam capping each cut edge of the cone roofs, from the ring down to the eave; 6\" wide (assumed), as deep as the roofing and its 4x6 rafters so it lines up with the fascia at the eave and the glass roof's hips"}
     lantern_post:
       kind: beam
       section: [4", 4"]
@@ -356,6 +362,7 @@ elements:
         eave_overhang: 1'-0"
         down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         nominal_pitch: 30deg
+        barge: {type: barge_6x}
         src: {sheet: elevations, basis: measured, note: overhang scaled off the NW elevation}
       sill: {type: sill_2x6}
       rafters:
@@ -395,6 +402,12 @@ elements:
         end: 331deg
         top: t_o_masonry_bedroom
         src: {sheet: foundation, basis: measured, confidence: medium, quote: "11'-8\" TYP. RAD. TO O.S. FACE OF BLK", note: radius dimensioned; arc ends measured on the calibrated plan}
+        glazed_returns:
+          type: glass_fixed
+          ends: [end]
+          frame: door_frame
+          src: {sheet: foundation, basis: measured, confidence: medium, quote: "... WHERE GLASS INTERSECTS MAS. WALL (TYP.)",
+                note: "the arc ends about 2' past the last glazed column; the plan draws a line from the column to the end of the wall, and the note beside it (8\" block, rock veneer, insulation) details the glass meeting the masonry with a bracket. Its first words are hard to read"}
     slab:
       type: slab_4in
       edge_offset: 8"
@@ -416,6 +429,7 @@ elements:
         eave_overhang: 1'-0"
         down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         nominal_pitch: 30deg
+        barge: {type: barge_6x}
         src: {sheet: elevations, basis: measured, note: overhang scaled off the NW elevation}
       sill: {type: sill_2x6}
       rafters:
@@ -475,6 +489,7 @@ elements:
         eave_overhang: 1'-0"
         down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         nominal_pitch: 30deg
+        barge: {type: barge_6x}
         src: {sheet: elevations, basis: assumed, note: overhang as on the large pavilions}
       sill: {type: sill_2x6}
       rafters:
@@ -534,6 +549,7 @@ elements:
         eave_overhang: 1'-0"
         down_to: t_o_flat_roof  # along the sides with no stone under them, the shingles come down flush onto the flat roofs (owner's direction)
         nominal_pitch: 30deg
+        barge: {type: barge_6x}
         src: {sheet: elevations, basis: assumed, note: overhang as on the large pavilions}
       sill: {type: sill_2x6}
       rafters:
@@ -584,6 +600,7 @@ elements:
         span: arcs
         end_wall: {type: redwood_infill, base: u_s_flat_roof, src: {basis: rule, note: "the openings under the cone's two cut edges, over the flat roofs and the lantern, closed in vertical redwood boards (owner's direction)"}}
         nominal_pitch: 30deg
+        barge: {type: barge_6x}
         src: {sheet: roof, basis: measured, confidence: low, note: "the cone covers the big arc; east of it the SW elevation draws a glass lantern over the small hexagon"}
       sill: {type: sill_2x6}
       rafters:
@@ -842,6 +859,7 @@ elements:
     width: 4'-0"
     runs:
       - [pav_tr.v5, pav_tr.v0, pav_tr.v1, pav_tr.v2, pav_tl.v0, pav_tl.v1, pav_tl.v2, pav_tl.v3]
+    radial_ends: [pav_tr.v5]  # out past the end column to the stone wall's end (owner's direction)
     src: {basis: assumed, confidence: low,
           note: "owner's direction: low redwood decking at the floor outside the glazed walls, a little past the trellis (3'-4\" from the column line), so the house sits on a clean edge; not on the drawings"}
   - id: deck_court
@@ -853,6 +871,7 @@ elements:
     width: 4'-0"
     runs:
       - [pav_br.v5, pav_br.v0, pav_br.v1, pav_br.v2, pav_center.v5, pav_center.v0, pav_center.v1, pav_center.v2, pav_living.v5, pav_living.v0, pav_living.v1, pav_tl.arc0.start]
+    radial_ends: [pav_br.v5]  # flush with the end of the stone wall, as deck_n
     src: {basis: assumed, confidence: low,
           note: "owner's direction, as deck_n: along the glass of the south-east, center and living pavilions and the glass links between them, which face the court"}
   - id: deck_w

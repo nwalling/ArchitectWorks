@@ -46,6 +46,7 @@ RANKS: list[tuple[str, int]] = [
     (r"wall(\..+)?|mass", 100),
     (r"column", 95),
     (r"ring", 92),
+    (r"barge", 91),
     (r"roof_conical", 90),
     (r"flue(\..+)?", 89),
     (r"roof", 88),
@@ -76,7 +77,7 @@ LINK_HEADER_RANK = 80  # a link's header butts into the pavilion's
 GLASS = {"door", "pane", "lantern.glass"}
 SET_INTO = {"door_frame", "frame", "column", "lantern.post", "lantern.header", "header", "sill", "member"}
 # kinds that meet a neighbouring pavilion's on the midway line
-MIDWAY = {"roof_conical", "rafter.cone", "rafter.hip", "rafter.mid", "fascia", "frieze", "blocking", "trellis.bracket", "trellis.slats"}
+MIDWAY = {"roof_conical", "barge", "rafter.cone", "rafter.hip", "rafter.mid", "fascia", "frieze", "blocking", "trellis.bracket", "trellis.slats"}
 
 
 def kind_of(pid: str) -> str:

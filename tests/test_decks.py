@@ -126,6 +126,32 @@ def test_zones_mitre_on_the_bisector():
     assert zones[0].intersection(zones[1]).length == pytest.approx(2**0.5, abs=1e-9)
 
 
+def test_deck_runs_on_past_the_end_column_to_the_stone(house):
+    """Owner: bring the deck to the edge of the building at pav_tr's last
+    column; its end is cut on the pavilion's radial line, along the end of
+    the stone arc beyond the column."""
+    deck = _plan(house, lambda q: q["element"] == "deck_n")
+    assert deck.distance(Point(house["points"]["pav_tr.arc0.end"])) < 0.1
+    c, v5 = np.array(house["points"]["pav_tr"]), np.array(house["points"]["pav_tr.v5"])
+    u = (v5 - c) / np.linalg.norm(v5 - c)
+    # the outer corner sits on the radial line through the column
+    far = v5 + u * (4 * FT / u[0])
+    assert deck.distance(Point(far)) < 0.03
+    # and the deck court's end lies along the south-east pavilion's arc end the same way
+    court = _plan(house, lambda q: q["element"] == "deck_court")
+    assert court.distance(Point(house["points"]["pav_br.arc0.end"])) < 0.1
+
+
+def test_radial_ends_must_be_run_ends():
+    spec = load_spec(ROOT / "projects" / "example-house" / "house.yaml")
+    data = spec.model_dump(mode="json", exclude_none=True)
+    for el in data["elements"]:
+        if el["id"] == "deck_n":
+            el["radial_ends"] = ["pav_tr.v0"]
+    with pytest.raises(ValueError, match="radial end 'pav_tr.v0' is not a pavilion vertex at the end of a run"):
+        BuildingSpec.model_validate(data)
+
+
 def test_deck_types_are_checked():
     spec = load_spec(ROOT / "projects" / "example-house" / "house.yaml")
     data = spec.model_dump(mode="json", exclude_none=True)

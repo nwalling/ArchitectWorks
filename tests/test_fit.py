@@ -56,8 +56,11 @@ def test_fitting_is_reported(house):
     assert fit["cut"] > 100
     # neighbouring cones meet in a valley on the line midway between them
     assert fit["cuts"]["pav_center.roof_conical"]["midway"] and fit["cuts"]["pav_br.roof_conical"]["midway"]
-    # rafters stop at the ring they bear on
-    assert "pav_tl.ring" in fit["cuts"]["pav_tl.rafter.hip.v0"]["round"]
+    # rafters stop at the ring they bear on, and so do the barges over the cones' cut edges
+    assert "pav_tl.ring" in fit["cuts"]["pav_tl.rafter.hip.v1"]["round"]
+    assert "pav_tl.ring" in fit["cuts"]["pav_tl.barge.v0"]["round"]
+    # two neighbours' barges meet on the midway line, like their cones
+    assert fit["cuts"]["pav_br.barge.v2"].get("midway") and fit["cuts"]["pav_center.barge.v5"].get("midway")
     # the flat roof is cut round the cones carried down onto it
     assert {"pav_center.roof_conical", "pav_br.roof_conical"} <= set(fit["cuts"]["roof_hall_s.roof"]["round"])
 
@@ -73,6 +76,10 @@ def test_fitting_is_reported(house):
         ("roof_hall_s.skylight0.glass", "roof_hall_s", 85),
         ("pav_living.end_wall1", "pav_living", 50),
         ("pav_tl.door.s0", "pav_tl", 30),
+        ("pav_tl.barge.v0", "pav_tl", 91),
+        ("pav_living.barge.1", "pav_living", 91),
+        ("pav_tr.pane.v5", "pav_tr", 30),
+        ("pav_tr.frame.v5", "pav_tr", 70),
     ],
 )
 def test_ranks_follow_the_order_of_building(pid, element, rank):

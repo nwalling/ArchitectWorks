@@ -310,6 +310,70 @@ def test_eaves_cover_the_rafter_tails_and_close_the_wall_top(house):
         assert fv[:, 2].min() == pytest.approx((105 + 8 / 12 - 100) * FT, abs=1e-4)  # from the top of masonry
 
 
+# ---- round 6: barges on the cut edges, glass where the arc ends past the column ----
+
+
+def _radii(house, p, pav):
+    c = np.array(house["points"][pav])
+    return np.linalg.norm(_world_verts(house, p)[:, :2] - c, axis=1)
+
+
+@pytest.mark.parametrize("pav, ids", [("pav_tl", ["v0", "v3"]), ("pav_tr", ["v2", "v5"]), ("pav_center", ["v2", "v5"]), ("pav_br", ["v2", "v5"]), ("pav_living", ["0", "1"])])
+def test_barges_cap_the_cones_cut_edges_from_ring_to_eave(house, pav, ids):
+    pl = {p["id"]: p for p in _placements(house, pav)}
+    comps = {c["name"]: c for c in house["components"]}
+    ring = pl[f"{pav}.ring"]
+    r_ring = _radii(house, ring, pav).max()
+    cone_top = _world_verts(house, pl[f"{pav}.roof_conical"])[:, 2].max()
+    for k in ids:
+        b = pl[f"{pav}.barge.{k}"]
+        assert comps[b["component"]]["material_slots"] == ["M_Redwood"]
+        r = _radii(house, b, pav)
+        assert r.min() == pytest.approx(r_ring, abs=0.03)  # butts the ring
+        # its top is flush with the roofing where it leaves the ring
+        assert _world_verts(house, b)[:, 2].max() == pytest.approx(cone_top, abs=0.03)
+        if k.startswith("v"):  # the glass roof's last hip: the barge stands in for it
+            assert f"{pav}.rafter.hip.{k}" not in pl
+    # where the cut ends over a stone arc, the barge runs out over the end of the fascia
+    if pav in ("pav_tr", "pav_living"):
+        fascia_out = _radii(house, pl[f"{pav}.fascia"], pav).max()
+        b = pl[f"{pav}.barge.{'v5' if pav == 'pav_tr' else '1'}"]
+        assert _radii(house, b, pav).max() == pytest.approx(fascia_out, abs=0.02)
+
+
+def test_glass_closes_the_slot_between_the_end_column_and_the_stone(house):
+    """Foundation plan, beside pav_tr's last column: "... where glass
+    intersects mas. wall (typ.)" -- the arc ends about 2' past the column,
+    and glass, not stone, closes the slot."""
+    pl = {p["id"]: p for p in _placements(house, "pav_tr")}
+    comps = {c["name"]: c for c in house["components"]}
+    pane, frame = pl["pav_tr.pane.v5"], pl["pav_tr.frame.v5"]
+    assert comps[pane["component"]]["material_slots"] == ["M_Glass"]
+    assert comps[frame["component"]]["material_slots"] == ["M_DoorFrame"]
+    r = _radii(house, pane, "pav_tr")
+    R_c = 8 * FT + 10 * IN
+    R_in = 11 * FT + 8 * IN - 12 * IN  # inside face of the 8" block plus facing
+    assert r.min() < R_c + 9 * IN  # from the column's outer face (it stands 8" out from its centre point)
+    assert r.max() > R_in - 2 * IN  # into the wall's inside face
+    # on the column's radial line, under the barge
+    v = _world_verts(house, pane)
+    c = np.array(house["points"]["pav_tr"])
+    ang = np.degrees(np.arctan2(v[:, 1] - c[1], v[:, 0] - c[0])) % 360
+    assert ang.min() == pytest.approx(330.0, abs=0.5) and ang.max() == pytest.approx(330.0, abs=0.5)
+    barge = _world_verts(house, pl["pav_tr.barge.v5"])
+    assert v[:, 2].max() <= barge[:, 2].max() - 8 * IN
+    assert v[:, 2].min() == pytest.approx(_world_verts(house, pl["pav_tr.column.v5"])[:, 2].min(), abs=1e-4)
+
+
+def test_glazed_return_needs_a_glazed_column_beside_the_arc_end(house_spec):
+    data = house_spec.model_dump(mode="json", exclude_none=True)
+    for el in data["elements"]:
+        if el["id"] == "pav_tr":
+            el["stone_arcs"][0]["glazed_returns"]["ends"] = ["start"]
+    with pytest.raises(ValueError, match="pav_tr: the arc's start is not beside a glazed column"):
+        resolve(BuildingSpec.model_validate(data))
+
+
 # ---- round 4: doors, blocking, the ring junction, the lantern beam ----------------
 
 
