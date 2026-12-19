@@ -267,6 +267,19 @@ Renders invite comments the way wet paint invites a finger, and the fifth round 
 | --- | --- |
 | ![Moss and stonecrop on the flat roof round the glass skylight, Cor-Ten flues with turbine ventilators, shingled cones](docs/site/living-roof.jpg) | ![Redwood deck boards mitred at the corner, a rim board, gravel with drifts of dudleya beyond](docs/site/deck-corner.jpg) |
 
+The sixth round arrived as a screenshot with three numbered complaints about one corner of the south bedroom, followed shortly by a fourth about every round roof in the house. This is how punch lists breed.
+
+| Asked for | What the model does now |
+| --- | --- |
+| Bring the glass roof's beam down to meet the roof's edge | The glass roof's last hip no longer gives up at the column. It carries on down the cone's cut edge to the eave, where it covers the end of the fascia |
+| Thick wooden beams capping the edges of all the round roofs | Every cut edge of every cone gets a redwood barge beam (`barge:` on a conical roof). It runs from the compression ring down to the eave, or onto the flat roof where the cone comes down to one. Its top is flush with the shingles and it is as deep as the roofing and its rafters, so the shingles' raw edge is hidden and the beam lines up with the fascia. Where two pavilions' barges meet, they meet on the midway line, like their roofs |
+| A gap between the last column and the stone: glass or a wall? | Glass. The stone arc ends about 2 ft past the bedroom's last column. The foundation plan draws a line from the column to the end of the wall, and the note beside it ends "... WHERE GLASS INTERSECTS MAS. WALL (TYP.)". It is a detail for glass meeting the masonry, held by a bracket. The model puts in a fixed pane on the column's radial line, out to the wall's inside face, with its head under the new barge and a dark bronze bracket where it meets the stone (`glazed_returns:` on a stone arc). The rest of the note describes the wall itself: native rock veneer, 1½" urethane insulation, 8" block with every cell grouted. So the wall is block and stone, and the gap beside it is glass |
+| Bring the deck to the edge of the building | The deck's end is now cut on the pavilion's radial line through the column (`radial_ends:` on a deck). It runs past the column, along the end of the stone wall, out to its outer edge. The south-east pavilion's deck got the same treatment |
+
+| The bedroom corner | A living-room roof edge |
+| --- | --- |
+| ![The south bedroom's last column: the barge carries the glass roof's hip down to the eave, glass fills the slot to the stone wall, and the deck runs out to the wall's end](docs/site/barge-corner.jpg) | ![A redwood barge capping the living room cone's cut edge, over vertical redwood boards and down onto the planted flat roof](docs/site/barge-living.jpg) |
+
 ## Phase 0 status
 
 Phase 0 proves the back half: a hand-written spec, through Blender, into Unreal. The gate is *the pavilion measures right in Unreal, faces the right way and has collision*.
