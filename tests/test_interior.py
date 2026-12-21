@@ -3,6 +3,7 @@ floor it stands on, and what the renders and the explorer are told."""
 
 import copy
 import math
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -56,6 +57,10 @@ def test_every_piece_is_a_closed_solid_standing_on_the_floor(form, size, options
     assert g.volume(mesh) > 0
     assert sorted(set(mesh.face_mat)) == list(range(len(roles)))  # every named part is there
     assert mesh.uv is not None and [len(u) for u in mesh.uv] == [len(f) for f in mesh.faces]
+    # however the faces are cut into triangles, no two are the same one: an
+    # importer would drop the second
+    corners = Counter(frozenset((f[i - 1], f[i], f[(i + 1) % len(f)])) for f in mesh.faces for i in range(len(f) if len(f) > 3 else 1))
+    assert max(corners.values()) == 1
     lo, hi = g.bounds(mesh)
     if form != "pendant":  # which hangs
         assert lo[2] == pytest.approx(0.0, abs=2e-3)
@@ -191,8 +196,8 @@ def test_floor_patches_fill_only_what_was_open(spec, house):
 
 
 def test_steps_climb_evenly_from_the_music_room(spec, house):
-    """Three rises from its floor to the rooms either side of it, no two
-    differing by more than 2 cm, on treads you can stand on."""
+    """Three rises from its floor to the dining room's, no two differing by
+    more than 2 cm, on treads you can stand on."""
     music = to_metres(spec.levels["ff_music"].elev - spec.levels[spec.datum].elev)
     comps = {c["name"]: c for c in house["components"]}
     flights = {}
@@ -200,12 +205,46 @@ def test_steps_climb_evenly_from_the_music_room(spec, house):
         if p["id"].startswith("step."):
             b = comps[p["component"]]["bounds"]
             flights.setdefault(p["id"].split(".")[1].rsplit("_", 1)[0], []).append((p["matrix"][2][3] + b["max"][2], b["max"][1] - b["min"][1]))
-    assert set(flights) == {"music", "dining"}
+    assert set(flights) == {"dining"}
     for steps in flights.values():
         risers = np.diff(sorted([music, 0.0, *(top for top, _ in steps)]))
         assert len(risers) == 3 and risers.min() > 0.12 and np.ptp(risers) < 0.02
         (_, lower), (_, upper) = sorted(steps)
         assert lower - upper > 0.25  # the lower one shows a tread beyond the upper
+
+
+def test_you_can_stand_up_on_the_steps(house):
+    """The roofs come low where the pavilions meet: over the drop from the
+    living room, the dining roof's edge hangs at 4'-7\"."""
+    comps = {c["name"]: c for c in house["components"]}
+    corners = []
+    for p in house["placements"]:
+        mesh, m = comps[p["component"]]["mesh"], np.array(p["matrix"])
+        v = np.array(mesh["verts"]) @ m[:3, :3].T + m[:3, 3]
+        corners += [v[[f[0], f[i], f[i + 1]]] for f in mesh["faces"] for i in range(1, len(f) - 1)]
+    tri = np.array(corners)
+    a, ab, ac = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    det = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]
+    det[np.abs(det) < 1e-12] = np.inf  # upright faces: nothing overhead
+
+    def headroom(x, y, floor):
+        dx, dy = x - a[:, 0], y - a[:, 1]
+        u, v = (dx * ac[:, 1] - dy * ac[:, 0]) / det, (ab[:, 0] * dy - ab[:, 1] * dx) / det
+        z = (a[:, 2] + u * ab[:, 2] + v * ac[:, 2])[(u >= 0) & (v >= 0) & (u + v <= 1) & np.isfinite(det)]
+        above = z[z > floor + 0.01]
+        return above.min() - floor if len(above) else math.inf
+
+    for p in house["placements"]:
+        if p["id"].startswith("step."):
+            b, m = comps[p["component"]]["bounds"], np.array(p["matrix"])
+            for tx in (0.25, 0.5, 0.75):
+                for ty in (0.3, 0.7):
+                    x, y = (m[i][3] + b["min"][i] + t * (b["max"][i] - b["min"][i]) for i, t in enumerate((tx, ty)))
+                    # the tread or floor you stand on there, not the step's underside
+                    floor = m[2][3] + b["max"][2]
+                    room = headroom(x, y, floor)
+                    assert room < 0.2 or room > 1.9, (p["id"], x, y, room)  # under 0.2 m: the next step up
+    assert headroom(1.62, -10.2, 0.0) < 1.45
 
 
 def test_the_ground_stays_hidden_between_floor_levels(house):
@@ -221,3 +260,19 @@ def test_the_ground_stays_hidden_between_floor_levels(house):
     v = np.array(slab["mesh"]["verts"])
     floor = unary_union([Polygon(v[f][:, :2]).buffer(0) for f, k in zip(slab["mesh"]["faces"], slab["mesh"]["face_mat"]) if k == 1])
     assert floor.difference(outline).area < 1e-6 and floor.intersection(holes).area < 1e-6
+
+
+def test_the_piano_keeps_its_strings_inside_its_case():
+    from shapely import union_all
+    from shapely.geometry import Point, Polygon
+
+    mesh = pieces.make("grand_piano")
+    brass = pieces.PIECES["grand_piano"][1].index("brass")
+    height = pieces.PIECES["grand_piano"][2][2]
+    # the case from above: its lacquered faces between the legs and the lid
+    case = union_all([Polygon([mesh.verts[v][:2] for v in f]).buffer(1e-4) for f, m in zip(mesh.faces, mesh.face_mat) if m == 0 and all(height - 0.31 < mesh.verts[v][2] < height + 0.001 for v in f)])
+    strings = {v for f, m in zip(mesh.faces, mesh.face_mat) if m == brass for v in f if mesh.verts[v][2] > height - 0.095}
+    assert len(strings) > 300
+    assert all(case.contains(Point(mesh.verts[v][:2])) for v in strings)
+    ys = [mesh.verts[v][1] for v in strings]
+    assert max(ys) - min(ys) > 0.8  # and they run the length of it

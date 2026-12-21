@@ -41,11 +41,15 @@ VERSION = 1
 
 # Bump a kind's number when what this makes for that kind changes: the web
 # build remakes only the models of that kind (trees take a while).
-RECIPE = {"tree": 2, "shrub": 4, "rock": 1, "grass": 2}
+# A model named here has a number of its own instead.
+RECIPE = {"tree": 2, "shrub": 4, "rock": 1, "grass": 2, "fir_sapling": 1, "fir_tree_01": 3}
 
 # triangles per variant, by kind. Grass is drawn as a mesh only in the few
 # metres round the camera, so it can keep the model's finest level.
 BUDGET = {"tree": 80_000, "shrub": 5_000, "rock": 4_000, "grass": 2_400}
+# the young fir stands in pots indoors, an arm's length away, and is nearly
+# all needles: at a shrub's budget it is bare twigs
+OWN_BUDGET = {"fir_sapling": 26_000}
 TEXTURE_PX = {"tree": 1024, "shrub": 1024, "rock": 1024, "grass": 512}
 # impostors: bearings, cell height in pixels, ambient-occlusion reach (m)
 IMPOSTOR = {"tree": (8, 256, 0.6), "shrub": (4, 128, 0.15), "grass": (4, 128, 0.08)}
@@ -119,6 +123,23 @@ def thin(ob, budget: int, seed: int = 0) -> None:
         bpy.context.view_layer.objects.active = ob
         with bpy.context.temp_override(object=ob, active_object=ob):
             bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def uv_layer(me) -> None:
+    """Make sure the mesh has a UV layer. Some models carry their texture
+    coordinates as a plain 3D vector per corner: Cycles finds them by name,
+    the glTF exporter leaves them out, and every leaf card is then drawn
+    whole, as a plank."""
+    if len(me.uv_layers):
+        return
+    old = next((a for a in me.attributes if a.domain == "CORNER" and a.data_type in ("FLOAT_VECTOR", "FLOAT2") and "uv" in a.name.lower()), None)
+    if old is None:
+        raise SystemExit(f"{me.name}: no texture coordinates")
+    name, width = old.name, 3 if old.data_type == "FLOAT_VECTOR" else 2
+    uv = np.empty(len(old.data) * width, dtype=np.float32)
+    old.data.foreach_get("vector", uv)
+    me.attributes.remove(old)
+    me.uv_layers.new(name=name).data.foreach_set("uv", uv.reshape(-1, width)[:, :2].ravel())
 
 
 def lod_collections(names: list[str], mid: str) -> list[str]:
@@ -467,7 +488,7 @@ def main(argv: list[str]) -> int:
             foliage = any("alpha" in material_images(s.material) for o in objs for s in o.material_slots if s.material)
             # a model made here says what it is and what it may keep
             kind = coll.get("aw_kind") or kind_of(mid, objs, foliage)
-            budget = int(coll.get("aw_budget") or BUDGET[kind])
+            budget = int(coll.get("aw_budget") or OWN_BUDGET.get(mid) or BUDGET[kind])
         if sum(tris(o) for o in objs) / max(1, len(objs)) > budget:
             break
         chosen = name
@@ -484,6 +505,7 @@ def main(argv: list[str]) -> int:
         ob = bpy.data.objects.new(f"{mid}_v{i}", o.data.copy())
         export.objects.link(ob)
         ob.matrix_world = Matrix.Identity(4)
+        uv_layer(ob.data)
         n0 = tris(ob)
         if n0 > budget:
             thin(ob, budget, seed=i)
@@ -534,7 +556,7 @@ def main(argv: list[str]) -> int:
     meta = {
         "id": mid,
         "version": VERSION,
-        "recipe": RECIPE[kind],
+        "recipe": RECIPE.get(mid, RECIPE[kind]),
         "kind": kind,
         "level": chosen,
         "glb": os.path.basename(out_base) + ".glb",

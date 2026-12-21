@@ -173,6 +173,7 @@ async function main() {
   const lamps = S.interior ? new Lamps(scene, S.interior.lamps, q.lamps) : null;
   const indoorStops = S.interior ? S.interior.exposure || 0 : 0;
   let inside = 0;
+  const eyeWas = new THREE.Vector3(Infinity, 0, 0);
   console.info(`roof map: ${(performance.now() - t0).toFixed(0)} ms`);
   const ray = new THREE.Raycaster();
   ray.firstHitOnly = true;
@@ -253,6 +254,8 @@ async function main() {
   });
   function mark(i) {
     [...nav.children].forEach((b, k) => b.setAttribute('aria-current', String(k === i)));
+    const b = nav.children[i];
+    if (b) nav.scrollTo({ left: b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
   }
   let current = -1;
   function go(i, now = false) {
@@ -271,7 +274,7 @@ async function main() {
     if (now) {
       camera.position.copy(v.eye);
       camera.lookAt(v.at);
-      if (mode === 'walk') mover.placeAt(v.eye, v.at);
+      if (mode === 'walk') { mover.setMode('walk'); mover.placeAt(v.eye, v.at); }
       else { mover.mode = 'walk'; mover.setMode('orbit'); mover.orbit.target.copy(v.at); mover.orbit.update(); }
     } else {
       mover.flyTo(v.eye, v.at, mode);
@@ -422,8 +425,11 @@ async function main() {
     }
     if (lamps) lamps.update(camera.position, dt);
     if (indoorStops) {
-      // your eyes adjust: a second or so to the rooms' light and back
-      inside = THREE.MathUtils.damp(inside, THREE.MathUtils.smoothstep(roof.under(camera.position), 0.35, 0.85), 2.5, dt);
+      // your eyes adjust: a second or so to the rooms' light and back, but
+      // at once when you jump to another view
+      const now = THREE.MathUtils.smoothstep(roof.under(camera.position), 0.35, 0.85);
+      inside = eyeWas.distanceTo(camera.position) > 3 ? now : THREE.MathUtils.damp(inside, now, 2.5, dt);
+      eyeWas.copy(camera.position);
       renderer.toneMappingExposure = 2 ** (indoorStops * inside);
     }
     renderer.render(scene, camera);

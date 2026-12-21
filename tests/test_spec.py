@@ -5,6 +5,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from architectworks.spec import load_spec
 from architectworks.spec.model import BuildingSpec, json_schema
 from tests.conftest import EXAMPLE, ROOT
 
@@ -17,6 +18,14 @@ def test_example_spec_loads(spec):
     assert spec.building.code == "EH"
     assert spec.levels["t_o_ring_bedroom"].elev == 110 * 12 + 9
     assert spec.elements[0].plan.side == 8 * 12 + 10
+
+
+def test_a_key_given_twice_is_refused(tmp_path):
+    # plain YAML would keep the last section and drop the first in silence
+    twice = tmp_path / "house.yaml"
+    twice.write_text(EXAMPLE.read_text(encoding="utf-8") + "\nunits: metric\n", encoding="utf-8")
+    with pytest.raises(yaml.YAMLError, match="'units' is given twice"):
+        load_spec(twice)
 
 
 def test_every_value_has_a_source(spec):

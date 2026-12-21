@@ -452,8 +452,13 @@ def pillow(w: float, d: float, t: float, seed: int = 0, n: int = 14) -> Mesh:
     faces = []
     for i in range(n):
         for j in range(n):
-            faces.append((top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1]))
-            faces.append((bottom[i][j], bottom[i][j + 1], bottom[i + 1][j + 1], bottom[i + 1][j]))
+            quads = [(top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1]), (bottom[i][j], bottom[i][j + 1], bottom[i + 1][j + 1], bottom[i + 1][j])]
+            if i in (0, n - 1) and j in (0, n - 1):
+                # at a corner of the seam front and back share three points:
+                # cut from the corner inwards, or both could cut off the same triangle
+                k = 0 if (i == 0) == (j == 0) else 1
+                quads = [t for q in quads for t in ((q[k], q[k + 1], q[k + 2]), (q[k], q[k + 2], q[(k + 3) % 4]))]
+            faces.extend(quads)
     return Mesh(verts, faces, [0] * len(faces)).oriented_outward()
 
 
@@ -1164,7 +1169,7 @@ def grand_piano(size: Sequence[float], lid: float = 34.0, **_) -> Mesh:
     rng = np.linspace(-a + 0.12, a - 0.10, 34)
     from shapely.geometry import LineString, Polygon
 
-    room = Polygon(_inset(outline, 0.075))
+    room = Polygon(outline).buffer(-0.075)  # not _inset: that far in, its line crosses itself
     for x in rng:
         seg_ = LineString([(x, f - 0.36), (x + 0.05, -f)]).intersection(room)
         if seg_.is_empty or seg_.length < 0.12:

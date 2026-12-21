@@ -264,7 +264,7 @@ def plant_files(planting: list[dict], models: dict, dest: Path, cache: Path, log
         controls = p.get("controls") or {}
         cdir = cache / mid
         made = json.loads((cdir / f"{mid}.json").read_text()) if (cdir / f"{mid}.json").exists() else {}
-        stamp = {"recipe": recipes.get(made.get("kind")), "controls": controls, "blend": Path(models[mid]).name}
+        stamp = {"recipe": recipes.get(mid, recipes.get(made.get("kind"))), "controls": controls, "blend": Path(models[mid]).name}
         stamp_path = cdir / "stamp.json"
         if not (made and stamp_path.exists() and json.loads(stamp_path.read_text()) == stamp):
             log(f"  web: slimming {mid} for the browser")
@@ -280,7 +280,7 @@ def plant_files(planting: list[dict], models: dict, dest: Path, cache: Path, log
                 log(proc.stdout[-2000:] + proc.stderr[-2000:])
                 raise SystemExit(f"could not make the web copy of {mid}")
             made = json.loads((cdir / f"{mid}.json").read_text())
-            stamp["recipe"] = recipes.get(made.get("kind"))
+            stamp["recipe"] = recipes.get(mid, recipes.get(made.get("kind")))
             stamp_path.write_text(json.dumps(stamp))
         meta = json.loads((cdir / f"{mid}.json").read_text())
         (dest / "plants").mkdir(parents=True, exist_ok=True)

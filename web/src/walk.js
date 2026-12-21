@@ -170,6 +170,12 @@ export class Mover {
     return g;
   }
 
+  // is there a piece of furniture at (x, z), higher than a rug and lower
+  // than a hanging lamp?
+  _furnished(x, z) {
+    return !!this._cast(new THREE.Vector3(x, this.feet.y + 1.4, z), new THREE.Vector3(0, -1, 0), 1.3, this.furniture);
+  }
+
   // how far you can go from the feet along ``dir`` (horizontal, unit)
   _clear(dir, dist) {
     let best = dist;
@@ -179,11 +185,15 @@ export class Mover {
       const hit = this._cast(o, dir, dist + RADIUS, this.solids);
       if (hit) best = Math.min(best, Math.max(0, hit.distance - RADIUS));
     }
-    if (this.furniture.length) { // seats, low tables, beds
-      const o = this.feet.clone();
-      o.y += 0.3;
-      const hit = this._cast(o, dir, dist + RADIUS, this.furniture);
-      if (hit) best = Math.min(best, Math.max(0, hit.distance - RADIUS));
+    // furniture: tabletops and seats are thin, and would pass between those
+    // heights, so look down on the spot ahead instead (unless you already
+    // stand in something, and are on your way out of it)
+    if (best > 0 && this.furniture.length && !this._furnished(this.feet.x, this.feet.z)) {
+      const reach = Math.min(best, dist) + RADIUS * 0.8;
+      for (const a of [-0.7, 0, 0.7]) {
+        const c = Math.cos(a), n = Math.sin(a);
+        if (this._furnished(this.feet.x + (dir.x * c - dir.z * n) * reach, this.feet.z + (dir.x * n + dir.z * c) * reach)) return 0;
+      }
     }
     return best;
   }

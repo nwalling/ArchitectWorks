@@ -235,6 +235,9 @@ export async function makeMaterials(f, defs, quality) {
       mat.emissive = srgbColor(m.color);
       mat.emissiveIntensity = m.glow;
     }
+    // a roof's shadow starts at its top: from its underside, three's default,
+    // the shadow's bias lets a line of sun in along the tops of the walls
+    mat.shadowSide = THREE.DoubleSide;
     mat.userData.glass = glass;
     out[name] = mat;
   }));
@@ -441,8 +444,10 @@ export function roofMap(meshes, { cell = 0.25, blurM = 1.0, pad = 3 } = {}) {
 }
 
 // Indoors, the sky's diffuse light falls to ``diffuse`` of what it is
-// outside, and its reflections to ``specular``.
-export function addIndoor(mat, { awRoof, awRoofBox, awRoofY }, diffuse = 0.28, specular = 0.4) {
+// outside, and its reflections to ``specular``: per colour, as most of it
+// has come off redwood and cream plaster on the way and lost its blue.
+export function addIndoor(mat, { awRoof, awRoofBox, awRoofY }, diffuse = [0.35, 0.28, 0.215], specular = [0.42, 0.38, 0.33]) {
+  const vec = (c) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`;
   patch(mat, 'aw-indoor', (shader) => {
     Object.assign(shader.uniforms, { awRoof, awRoofBox, awRoofY });
     shader.vertexShader = shader.vertexShader
@@ -464,21 +469,27 @@ export function addIndoor(mat, { awRoof, awRoofBox, awRoofY }, diffuse = 0.28, s
           vec4 awR = texture2D(awRoof, (vAwPos.xz - awRoofBox.xy) * awRoofBox.zw);
           float awUnder = smoothstep(0.05, 0.45, awRoofY.x + awR.g * awRoofY.y - vAwPos.y);
           float awIn = awR.r * awUnder;
-          iblIrradiance *= mix(1.0, ${diffuse.toFixed(3)}, awIn);
-          radiance *= mix(1.0, ${specular.toFixed(3)}, awIn);
+          iblIrradiance *= mix(vec3(1.0), ${vec(diffuse)}, awIn);
+          radiance *= mix(vec3(1.0), ${vec(specular)}, awIn);
         }`);
   });
 }
 
 // The lamps of the furnished rooms: a few point lights, always the ones
 // nearest the eye, since every light costs every pixel. They fade in and
-// out as they change places. ``watts`` is the renders' radiant power.
+// out as they change places, or change at once when the eye jumps.
+// ``watts`` is the renders' radiant power. The light falls off more gently
+// than from a true point: these lamps are paper and glass a foot or more
+// across, so a wall beside one is not scorched, and the far side of the
+// room gets back some of what the walls would have sent it.
+const FALLOFF = 1.2, LAMP_GAIN = 1.3, JUMP = 3;
 export class Lamps {
   constructor(scene, lamps, n) {
-    this.lamps = lamps.map((l) => ({ pos: fromBlender(...l.at), color: new THREE.Color(...l.color), power: l.watts / (4 * Math.PI) }));
+    this.lamps = lamps.map((l) => ({ pos: fromBlender(...l.at), color: new THREE.Color(...l.color), power: (LAMP_GAIN * l.watts) / (4 * Math.PI) }));
     this.slots = [];
+    this.eye = null;
     for (let i = 0; i < Math.min(n, this.lamps.length); i++) {
-      const light = new THREE.PointLight(0xffffff, 0, 6.5, 2);
+      const light = new THREE.PointLight(0xffffff, 0, 6.5, FALLOFF);
       scene.add(light);
       this.slots.push({ light, lamp: null, level: 0 });
     }
@@ -486,6 +497,9 @@ export class Lamps {
 
   update(eye, dt) {
     const near = [...this.lamps].sort((a, b) => a.pos.distanceToSquared(eye) - b.pos.distanceToSquared(eye)).slice(0, this.slots.length);
+    const jumped = !this.eye || this.eye.distanceTo(eye) > JUMP;
+    this.eye = (this.eye || new THREE.Vector3()).copy(eye);
+    if (jumped) for (const s of this.slots) if (!near.includes(s.lamp)) { s.lamp = null; s.level = 0; }
     const lit = new Set(this.slots.map((s) => s.lamp));
     const waiting = near.filter((l) => !lit.has(l));
     for (const s of this.slots) {
@@ -495,7 +509,8 @@ export class Lamps {
         s.light.position.copy(s.lamp.pos);
         s.light.color.copy(s.lamp.color);
       }
-      s.level = THREE.MathUtils.damp(s.level, s.lamp && near.includes(s.lamp) ? 1 : 0, 6, dt);
+      const goal = s.lamp && near.includes(s.lamp) ? 1 : 0;
+      s.level = jumped ? goal : THREE.MathUtils.damp(s.level, goal, 6, dt);
       s.light.intensity = s.lamp ? s.lamp.power * s.level : 0;
     }
   }

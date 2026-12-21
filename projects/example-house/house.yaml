@@ -1017,217 +1017,21 @@ floors:
       type: slab_4in
       outline: [pav_center.v5, pav_br.v2, [21'-4", -35'-3"], [19'-0 1/2", -34'-3 1/2"]]
       src: {basis: assumed, note: floor up to the glazed link}
-  # down to the music room, 1'-8" in three rises
+  # down to the music room, 1'-8" in three rises, from the dining room: over
+  # the drop from the living room the dining roof's edge is 4'-7" off the floor
   steps:
-    - id: music_upper
-      level: ff_music
-      type: step_solid
-      up: 13 5/16"
-      outline: [[3'-10", -33'-11 1/2"], [6'-7 1/2", -33'-11 1/2"], [7'-6", -34'-11"], [3'-10", -34'-11"]]
-      src: {basis: assumed, note: "steps for the drop between the drawn floor levels, 100'-0\" and 98'-4\""}
-    - id: music_lower
-      level: ff_music
-      type: step_solid
-      up: 6 11/16"
-      outline: [[3'-10", -33'-11 1/2"], [6'-7 1/2", -33'-11 1/2"], [8'-4 1/2", -35'-11"], [3'-10", -35'-11"]]
-      src: {basis: assumed, note: "steps for the drop between the drawn floor levels, 100'-0\" and 98'-4\""}
     - id: dining_upper
       level: ff_music
       type: step_solid
       up: 13 5/16"
       outline: [[13'-6", -37'-6 1/2"], [15'-10 1/2", -37'-9"], [15'-10 1/2", -38'-8 1/2"], [13'-6", -38'-6"]]
-      src: {basis: assumed, note: "the same steps from the dining side"}
+      src: {basis: assumed, note: "steps for the drop between the drawn floor levels, 100'-0\" and 98'-4\""}
     - id: dining_lower
       level: ff_music
       type: step_solid
       up: 6 11/16"
       outline: [[13'-6", -37'-6 1/2"], [15'-10 1/2", -37'-9"], [15'-10 1/2", -39'-8"], [13'-6", -39'-5 1/2"]]
-      src: {basis: assumed, note: "the same steps from the dining side"}
-
-interior:
-  exposure: 1.3
-  finish: {wood: ash, leather: leather_rust, cloth: wool_grey, pillow: linen_oat, accent: wool_rust, metal: steel_black, sheet: linen_cream, cover: linen_cream, throw: wool_rust, pile: rug_oat, shade: lacquer_white, glow: lamp_glow, paper: book_paper, book_a: book_rust, book_b: book_ink, book_c: book_sand, clay: terracotta, earth: soil, fruit: orange, log: ash, lacquer: lacquer_black, ivory: ivory, ebony: lacquer_black, brass: brass}
-  pieces:
-    table_dining: {form: dining_table, size: [6'-0", 2'-11", 2'-5"]}
-    chair_dining: {form: dining_chair, note: "after the reference photograph's: a broad rounded back with a hand-hold cut through it"}
-    pendant_dining: {form: pendant, size: [2'-11 1/2", 2'-11 1/2", 1'-3"], drop: 4'-0", bar: 2'-10 1/2", note: layered white discs}
-    pendant_study: {form: pendant, size: [2'-2", 2'-2", 11"], drop: 1'-9", bar: 5'-3"}
-    sofa_arc: {form: sofa, size: [10'-0", 2'-10", 2'-4"], seats: 4, bend: 11'-1", note: curved to the living room's stone arc}
-    chair_lounge: {form: lounge_chair}
-    table_side: {form: side_table}
-    table_low: {form: side_table, size: [1'-9", 1'-9", 1'-3"]}
-    table_pebble: {form: coffee_table, size: [2'-9", 1'-11", 1'-1 1/2"], seed: 4}
-    rug_crescent: {form: rug, size: [12'-6", 4'-9", 9/16"], bend: 10'-5", finish: {pile: rug_blue}}
-    rug_round: {form: rug, size: [8'-0", 8'-0", 9/16"], shape: round, finish: {pile: rug_oat}}
-    rug_bed: {form: rug, size: [8'-0", 5'-6", 9/16"], finish: {pile: rug_blue}}
-    rug_pebble: {form: rug, size: [7'-3", 5'-9", 9/16"], shape: pebble, seed: 6, finish: {pile: rug_oat}}
-    lantern: {form: paper_lantern}
-    lantern_tall: {form: paper_lantern, size: [1'-2", 1'-2", 4'-11"]}
-    lamp_table: {form: table_lamp}
-    screen_low: {form: screen, size: [2'-6", 4 1/2", 3'-0"], finish: {wood: redwood}, note: low redwood wall at the drop to the music room}
-    post_log: {form: log_post, size: [10 1/2", 10 1/2", 6'-6"], finish: {wood: redwood}, note: a peeled redwood log}
-    desk_study: {form: desk, size: [4'-10", 2'-3", 2'-5"]}
-    bookcase_arc: {form: bookcase, size: [9'-0", 1'-1", 2'-8"], bend: 10'-6 1/2", note: curved to the pavilion's stone arc}
-    bed_queen: {form: bed, size: [5'-0", 6'-6", 2'-10"]}
-    bed_guest: {form: bed, size: [4'-6", 6'-4", 2'-9"], seed: 3, finish: {throw: rug_blue}}
-    table_night: {form: nightstand}
-    stool_bed: {form: bench, size: [4'-0", 1'-3", 1'-4 1/2"]}
-    piano: {form: grand_piano}
-    stool_piano: {form: stool, size: [1'-3", 1'-3", 1'-6 1/2"], finish: {wood: lacquer_black}}
-    bench_arc: {form: bench, size: [8'-0", 1'-4", 1'-5"], bend: 7'-2 1/2", note: curved to the music room's stone arc}
-    basket_logs: {form: log_basket}
-    pot_large: {form: pot, size: [1'-7", 1'-7", 1'-5"]}
-    pot_mid: {form: pot, size: [1'-1", 1'-1", 1'-0"]}
-    pot_small: {form: pot, size: [7 1/2", 7 1/2", 6 1/2"]}
-    bowl_wide: {form: bowl}
-    oranges: {form: fruit}
-    vase_tall: {form: vase}
-    books_flat: {form: book_stack}
-  rooms:
-    - id: dining
-      name: Dining
-      center: pav_center
-      level: ff_bedroom
-      note: the centre pavilion, between the living room and the west pavilion
-      items:
-        - {piece: table_dining, id: table, at: [4 1/2", 6 1/2"], turn: -34deg}
-        - {piece: chair_dining, at: [-1'-11", -4 1/2"], turn: -34deg}
-        - {piece: chair_dining, at: [4 1/2", 3'-0"], turn: 146deg}
-        - {piece: chair_dining, at: [4 1/2", -1'-11"], turn: -34deg}
-        - {piece: chair_dining, at: [2'-8", 1'-5 1/2"], turn: 146deg}
-        - {piece: chair_dining, at: [-2'-7", 2'-6 1/2"], turn: -124deg}
-        - {piece: chair_dining, at: [3'-4", -1'-5 1/2"], turn: 56deg}
-        - {piece: pendant_dining, id: pendant, at: [4 1/2", 6 1/2"], turn: -34deg, up: 4'-10"}
-        - {piece: bowl_wide, id: bowl, on: table, at: [2", -1 1/2"]}
-        - {piece: oranges, on: bowl}
-        - {piece: vase_tall, id: vase, on: table, at: [-10 1/2", 9 1/2"]}
-        - {piece: pot_large, id: tree, at: [2", 5'-0"]}
-        - {piece: pot_mid, id: fern, at: [4'-6", 2'-8 1/2"]}
-      plants:
-        - {polyhaven: fir_sapling, pot: tree, scale: 1, turn: 40deg}
-        - {polyhaven: fern_02, pot: fern, scale: 0.8, turn: 10deg}
-      lamps:
-        - {on: pendant, up: 4", watts: 28, radius: 2"}
-    - id: living
-      name: Living room
-      center: pav_living
-      level: ff_bedroom
-      note: round the hearth, under the big stone arc
-      items:
-        - {piece: rug_crescent, at: [0", 0"], turn: -64deg}
-        - {piece: sofa_arc, at: [0", 0"], turn: -64deg}
-        - {piece: table_low, id: low, at: [-5'-2", -4'-8"]}
-        - {piece: books_flat, on: low, at: [1", 1"], turn: 20deg}
-        - {piece: table_side, id: side, at: [-9'-7", 2'-7"]}
-        - {piece: lamp_table, id: lamp, on: side}
-        - {piece: chair_lounge, at: [-1'-8 1/2", -9'-4 1/2"], turn: -8deg}
-        - {piece: chair_lounge, at: [2'-2", -9'-11"], turn: 14deg}
-        - {piece: table_side, id: between, at: [3", -10'-3"]}
-        - {piece: vase_tall, on: between}
-        - {piece: screen_low, at: [1'-11 1/2", -12'-5 1/2"]}
-        - {piece: post_log, at: [3'-4", -12'-5 1/2"]}
-        - {piece: lantern_tall, id: lantern, at: [-3'-9 1/2", -9'-5"]}
-        - {piece: pot_large, id: garden, at: [1'-3", 2"]}
-        - {piece: pot_mid, id: fern_a, at: [1'-7", 2'-0 1/2"]}
-        - {piece: pot_mid, id: fern_b, at: [1'-6", -1'-11"]}
-      plants:
-        - {polyhaven: fir_sapling, pot: garden, scale: 1.1, turn: 200deg}
-        - {polyhaven: fern_02, pot: fern_a, scale: 0.8}
-        - {polyhaven: fern_02, pot: fern_b, scale: 0.75, turn: 120deg}
-      lamps:
-        - {on: lamp, up: 8 1/2", watts: 7}
-        - {on: lantern, up: 3'-3 1/2", watts: 20, radius: 4 1/2"}
-        - {at: [-7'-8 1/2", -4"], up: 5'-7", watts: 24, radius: 4"}
-    - id: study
-      name: Study
-      center: pav_tl
-      level: ff_bedroom
-      note: the drawings' bdrm/study; the hall to the south pavilion runs through it
-      items:
-        - {piece: rug_round, at: [-2'-5 1/2", 2'-0 1/2"]}
-        - {piece: chair_lounge, at: [-4'-8", 1'-4 1/2"], turn: -22deg}
-        - {piece: chair_lounge, at: [-11", 1"], turn: 2deg}
-        - {piece: table_pebble, id: low, at: [-2'-0 1/2", 4'-0"], turn: 15deg}
-        - {piece: books_flat, on: low, at: [4 1/2", 0"], turn: 30deg}
-        - {piece: pot_small, id: succulent, on: low, at: [-8", 1"]}
-        - {piece: desk_study, id: desk, at: [4'-10 1/2", 2'-9 1/2"], turn: 120deg}
-        - {piece: chair_dining, at: [3'-1", 1'-9 1/2"], turn: -60deg}
-        - {piece: lamp_table, id: lamp, on: desk, at: [-9", 1'-3 1/2"], turn: 120deg}
-        - {piece: books_flat, on: desk, at: [8 1/2", -1'-2 1/2"], turn: 110deg}
-        - {piece: bookcase_arc, id: case, at: [0", 0"]}
-        - {piece: lantern, id: lantern, at: [-6'-5", -1'-2"]}
-        - {piece: basket_logs, at: [8'-7 1/2", -6'-10 1/2"]}
-        - {piece: pendant_study, id: pendant, at: [0", 0"], up: 6'-7 1/2"}
-      plants:
-        - {native: dudleya_farinosa, pot: succulent, scale: 0.8}
-      lamps:
-        - {on: lamp, up: 8 1/2", watts: 7}
-        - {on: lantern, up: 2'-9 1/2", watts: 18, radius: 4 1/2"}
-        - {on: pendant, up: 3", watts: 24, radius: 2"}
-    - id: bedroom
-      name: South bedroom
-      center: pav_tr
-      level: ff_bedroom
-      note: the south pavilion, the owner's left bedroom
-      items:
-        - {piece: rug_bed, at: [0", -3'-1 1/2"]}
-        - {piece: bed_queen, at: [0", -6'-4"]}
-        - {piece: table_night, id: right, at: [4'-11", -8'-2"], turn: 31deg}
-        - {piece: lamp_table, id: lamp_right, on: right}
-        - {piece: table_night, id: left, at: [-4'-11", -8'-2"], turn: -31deg}
-        - {piece: lamp_table, id: lamp_left, on: left}
-        - {piece: stool_bed, at: [0", -1'-11"]}
-        - {piece: chair_lounge, at: [4'-9", 1'-9 1/2"], turn: 150deg}
-        - {piece: table_side, id: side, at: [3'-4", 3'-5 1/2"]}
-        - {piece: vase_tall, on: side}
-        - {piece: pot_large, id: tree, at: [-1", 6'-8 1/2"]}
-      plants:
-        - {polyhaven: fir_sapling, pot: tree, scale: 0.95, turn: 100deg, variant: 1}
-      lamps:
-        - {on: lamp_right, up: 8 1/2", watts: 7}
-        - {on: lamp_left, up: 8 1/2", watts: 7}
-    - id: guest
-      name: West bedroom
-      center: pav_br
-      level: ff_bedroom
-      note: the west pavilion
-      items:
-        - {piece: rug_pebble, at: [1'-5 1/2", 1'-9 1/2"], turn: 60deg}
-        - {piece: bed_guest, at: [-1'-2 1/2", -2'-1"], turn: -30deg}
-        - {piece: table_night, id: stand, at: [1'-8 1/2", -5'-7"], turn: 17deg}
-        - {piece: lamp_table, id: lamp, on: stand}
-        - {piece: chair_lounge, at: [2'-0 1/2", 3'-4"], turn: 150deg}
-        - {piece: pot_mid, id: pot, at: [4'-8", 0"]}
-      plants:
-        - {native: dudleya_caespitosa, pot: pot, scale: 1}
-      lamps:
-        - {on: lamp, up: 8 1/2", watts: 8}
-    - id: music
-      name: Music room
-      center: music
-      level: ff_music
-      note: three steps down from the living room
-      items:
-        - {piece: rug_pebble, at: [-2'-5 1/2", 0"], turn: 20deg}
-        - {piece: piano, at: [1'-8 1/2", -1'-5 1/2"], turn: -15deg}
-        - {piece: stool_piano, at: [2'-9", 2'-5"]}
-        - {piece: bench_arc, at: [0", 0"], turn: -75deg}
-        - {piece: lantern_tall, id: lantern, at: [-5'-4", 3'-1 1/2"]}
-        - {piece: pot_large, id: tree, at: [1'-4", -6'-4"]}
-      plants:
-        - {polyhaven: fern_02, pot: tree, scale: 1.15}
-      lamps:
-        - {on: lantern, up: 3'-3 1/2", watts: 22, radius: 4 1/2"}
-        - {at: [1'-3 1/2", 4"], up: 7'-2 1/2", watts: 26, radius: 4"}
-  views:
-    - {id: dining, label: Dining, room: dining, eye: [-5'-1", -2'-9 1/2"], height: 4'-8", target: [2'-11 1/2", 1'-5 1/2"], target_height: 3'-4", lens: 19}
-    - {id: living, label: Living room, room: living, eye: [3'-9 1/2", -5'-9"], height: 4'-9", target: [-7'-10 1/2", -6'-3"], target_height: 2'-9 1/2", lens: 18}
-    - {id: hearth, label: By the sofa, room: living, eye: [-7'-2 1/2", 5'-1"], height: 4'-9", target: [-8", -9'-10"], target_height: 2'-11 1/2", lens: 18}
-    - {id: study, label: Study, room: study, eye: [6'-3", -5'-9"], height: 4'-11", target: [-1'-11 1/2", 3'-7 1/2"], target_height: 3'-5 1/2", lens: 18}
-    - {id: bedroom, label: South bedroom, room: bedroom, eye: [-6'-3", 2'-5 1/2"], height: 4'-11", target: [1'-7 1/2", -6'-3"], target_height: 3'-1 1/2", lens: 18}
-    - {id: guest, label: West bedroom, room: guest, eye: [-2'-3 1/2", 4'-5"], height: 4'-11", target: [1'-3 1/2", -3'-3 1/2"], target_height: 2'-11 1/2", lens: 18}
-    - {id: music, label: Music room, room: music, eye: [-4'-5", 6'-3"], height: 5'-1", target: [1'-7 1/2", -2'-11 1/2"], target_height: 2'-11 1/2", lens: 18}
-  src: {basis: assumed, note: "decoration in a modern style after the owner's reference photograph; no sheet shows furniture, and the floor plan that would name the rooms is missing, so their uses are guesses too"}
+      src: {basis: assumed, note: "as dining_upper"}
 
 # Furniture, lamps and indoor plants: a modern scheme after the owner's
 # reference photograph (a redwood room among redwoods: pale wood dining set,
@@ -1318,6 +1122,7 @@ interior:
         - {piece: vase_tall, atop: between}
         - {piece: screen_low, at: [2'-1 1/2", -12'-4"]}
         - {piece: post_log, at: [3'-8 1/2", -12'-4"]}
+        - {piece: screen_low, at: [5'-3", -12'-4"]}
         - {piece: lantern_tall, id: lantern, at: [-3'-9 1/2", -9'-5"]}
         - {piece: pot_large, id: garden, at: [1'-3", 2"]}
         - {piece: pot_mid, id: fern_a, at: [1'-7", 2'-0 1/2"]}
@@ -1399,7 +1204,7 @@ interior:
       name: Music room
       center: music
       level: ff_music
-      note: three steps down from the living room
+      note: three steps down from the dining room
       items:
         - {piece: rug_pebble, at: [-2'-5 1/2", 0"], turn: 20deg}
         - {piece: piano, at: [1'-8 1/2", -1'-5 1/2"], turn: -15deg}

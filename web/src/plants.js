@@ -107,6 +107,21 @@ function impostorMaterial(color, normal, imp, alphaK) {
   return mat;
 }
 
+// The files keep coordinates as 16-bit fractions of one, which cannot hold
+// metres: put through a node's scale as they are, whatever is over a metre
+// tall wraps round and stretches its faces from top to bottom.
+function inMetres(geometry) {
+  const geo = geometry.clone();
+  for (const name of ['position', 'normal']) {
+    const a = geo.getAttribute(name);
+    if (!a || a.array instanceof Float32Array) continue;
+    const out = new Float32Array(a.count * 3);
+    for (let i = 0; i < a.count; i++) { out[3 * i] = a.getX(i); out[3 * i + 1] = a.getY(i); out[3 * i + 2] = a.getZ(i); }
+    geo.setAttribute(name, new THREE.BufferAttribute(out, 3));
+  }
+  return geo;
+}
+
 export class Plants {
   constructor(scene, scene_json, quality) {
     this.scene = scene;
@@ -171,7 +186,7 @@ export class Plants {
         let p = o, vi = -1;
         while (p && vi < 0) { const mt = /_v(\d+)$/.exec(p.name || ''); if (mt) vi = +mt[1]; p = p.parent; }
         if (vi < 0 || vi >= byVariant.length) return;
-        const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+        const geo = inMetres(o.geometry).applyMatrix4(o.matrixWorld);
         const mat = o.material;
         const info = (m.def.materials || {})[mat.name] || {};
         if (info.foliage || mat.transparent || mat.alphaTest > 0) {
