@@ -85,7 +85,28 @@ def test_caption_for_the_site(spec):
     assert web.caption(made_up, None, {})[0].endswith("site invented")
     assert any("photograph" in t for t in truth)
     assert any("impostors" in t for t in truth)
+    assert any("rooms are empty" in t for t in truth)
     assert web.caption(None, None, {}) == ("", truth[:1])
+    furnished = web.caption(site, None, {}, {"rooms": []})[1]
+    assert any("not the architect's" in t for t in furnished) and not any("empty" in t for t in furnished)
+
+
+def test_wood_photographed_upright_is_laid_along_u(tmp_path, monkeypatch):
+    """A quarter turn of the maps, and of the slopes in the normal map."""
+    up = np.zeros((8, 8, 3), np.float32)
+    up[:4] = 1.0  # bright at the top of the photo
+    nor = np.zeros((8, 8, 3), np.float32)
+    nor[..., 0], nor[..., 1], nor[..., 2] = 0.8, 0.6, 0.9
+    photos = {"d": up, "r": up, "n": nor}
+    kept = {}
+    monkeypatch.setattr(web, "_read", lambda path, px: photos[path])
+    monkeypatch.setattr(web, "_write_webp", lambda path, img, q=85: kept.__setitem__(path.name, np.array(img)))
+    tex = {"asset": "wood", "tile_m": 1.0, "maps": {"diff": "d", "rough": "r", "nor": "n"}, "turned": True}
+    web.bake_textures("M_Wood", tex, [0.5, 0.5, 0.5], tmp_path)
+    colour = next(v for k, v in kept.items() if "color" in k)
+    assert colour[:, 5:].mean() > colour[:, :3].mean() + 0.5 and np.allclose(colour, colour[:1])  # bands across the photo now run up it
+    n = next(v for k, v in kept.items() if "nor" in k)
+    assert np.allclose(n[0, 0], [0.6, 0.2, 0.9])
 
 
 def test_standpoints_outside_then_in_each_room(spec):
@@ -95,7 +116,12 @@ def test_standpoints_outside_then_in_each_room(spec):
     assert [v["id"] for v in views[:2]] == ["site-southwest", "site-aerial"]
     assert views[0]["label"] == "South-west" and not views[0]["fly"]
     assert views[1]["fly"]
+    # the scheme's own views of its rooms
     rooms = [v for v in views if v.get("inside")]
+    assert [v["label"] for v in rooms] == [v.label for v in spec.interior.views]
+    assert rooms[0]["position"] == resolved["interior"]["views"][0]["eye"]
+    # with no scheme, the middle of each named room
+    rooms = [v for v in web.viewpoints(spec, {**resolved, "interior": None}, cams) if v.get("inside")]
     assert rooms, "no rooms to stand in"
     for v in rooms:
         assert 1.0 < v["position"][2] < 4.0  # eye height over a floor near the datum

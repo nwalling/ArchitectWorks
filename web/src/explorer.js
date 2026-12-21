@@ -2,7 +2,7 @@
 // walk or orbit. See world.js (house, ground, sky), plants.js and walk.js.
 
 import * as THREE from 'three';
-import { Fetcher, fromBlender, loadSky, makeSun, makeMaterials, addMacroVariation, addGroundPhoto, makeSea, loadHouse, Terrain, roofMap, addIndoor } from './world.js';
+import { Fetcher, fromBlender, loadSky, makeSun, makeMaterials, addMacroVariation, addGroundPhoto, makeSea, loadHouse, Terrain, roofMap, addIndoor, Lamps } from './world.js';
 import { Plants } from './plants.js';
 import { Mover } from './walk.js';
 
@@ -12,8 +12,8 @@ const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').match
 // treeNear, grassNear, shrubNear: how far off (m) a plant is still a mesh;
 // past that a tree or a tuft of grass is a card, and a shrub is not drawn
 const QUALITY = {
-  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 32, grassNear: 5.5, shrubNear: 30 },
-  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 18, grassNear: 3.5, shrubNear: 16 },
+  high: { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), msaa: 4, shadow: 4096, shadowSpan: 70, glass: true, anisotropy: 8, treeNear: 32, grassNear: 5.5, shrubNear: 30, lamps: 6 },
+  fast: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25), msaa: 0, shadow: 2048, shadowSpan: 45, glass: false, anisotropy: 4, treeNear: 18, grassNear: 3.5, shrubNear: 16, lamps: 3 },
 };
 
 // Blender's AgX with its "Medium High Contrast" look: three.js has AgX but
@@ -144,10 +144,14 @@ async function main() {
 
   // ---- moving ----------------------------------------------------------------
   const solids = house.meshes.filter((m) => !m.material.userData.glass);
+  // furniture stops you, and is not to be stood on; a rug does neither
+  const furniture = new Set();
+  house.root.traverse((o) => { if (/^interior\./.test((o.userData && o.userData.aw_element) || '')) o.traverse((c) => { if (c.isMesh) furniture.add(c); }); });
   const mover = new Mover(camera, renderer.domElement, {
     terrain,
     solids,
-    floors: house.meshes.filter((m) => !m.material.userData.glass),
+    furniture: solids.filter((m) => furniture.has(m)),
+    floors: solids.filter((m) => !furniture.has(m)),
     onMode: (mode) => {
       $('m-walk').setAttribute('aria-pressed', String(mode === 'walk'));
       $('m-orbit').setAttribute('aria-pressed', String(mode === 'orbit'));
@@ -158,13 +162,17 @@ async function main() {
   // indoors, the roofs keep most of the sky's light out (the Mover has
   // indexed the house for ray casts by now, which this uses)
   const t0 = performance.now();
-  const roof = roofMap(solids);
+  const roof = roofMap(solids.filter((m) => !furniture.has(m)));
   const dimmed = new Set();
   for (const m of [...solids, ...(ground ? [ground] : [])]) {
     if (dimmed.has(m.material)) continue;
     dimmed.add(m.material);
     addIndoor(m.material, roof);
   }
+  plants.shadeUnder(roof); // the potted ones
+  const lamps = S.interior ? new Lamps(scene, S.interior.lamps, q.lamps) : null;
+  const indoorStops = S.interior ? S.interior.exposure || 0 : 0;
+  let inside = 0;
   console.info(`roof map: ${(performance.now() - t0).toFixed(0)} ms`);
   const ray = new THREE.Raycaster();
   ray.firstHitOnly = true;
@@ -411,6 +419,12 @@ async function main() {
       ringT = Math.max(0, ringT - dt * 0.8);
       ring.material.opacity = ringT * 0.85;
       ring.visible = ringT > 0;
+    }
+    if (lamps) lamps.update(camera.position, dt);
+    if (indoorStops) {
+      // your eyes adjust: a second or so to the rooms' light and back
+      inside = THREE.MathUtils.damp(inside, THREE.MathUtils.smoothstep(roof.under(camera.position), 0.35, 0.85), 2.5, dt);
+      renderer.toneMappingExposure = 2 ** (indoorStops * inside);
     }
     renderer.render(scene, camera);
     photoFrame();

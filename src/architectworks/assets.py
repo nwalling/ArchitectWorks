@@ -34,8 +34,10 @@ def wanted(spec: BuildingSpec) -> dict[str, list]:
     generated = sorted({(m.texture.generated, m.texture.resolution) for m in mats if m.texture.generated})
     relief = sorted({m.texture.asset for m in mats if m.texture.relief is not None})
     roof_plants = [p for el in spec.elements if getattr(el, "living", None) for p in el.living.plants]
-    models = sorted({p.polyhaven for p in [*spec.site.planting, *roof_plants] if p.polyhaven}) if spec.site else []
-    natives = sorted({p.native for p in [*spec.site.planting, *roof_plants] if p.native}) if spec.site else []
+    indoors = [p for room in spec.interior.rooms for p in room.plants] if spec.interior else []
+    planted = [*spec.site.planting, *roof_plants, *indoors] if spec.site else []
+    models = sorted({p.polyhaven for p in planted if p.polyhaven})
+    natives = sorted({p.native for p in planted if p.native})
     hdris = sorted({(spec.site.sky.hdri, spec.site.sky.resolution)}) if spec.site and spec.site.sky else []
     return {"textures": textures, "generated": generated, "relief": relief, "models": models, "natives": natives, "hdris": hdris}
 
@@ -201,7 +203,7 @@ def resolved_assets(spec: BuildingSpec, root: Path) -> dict[str, Any] | None:
         dims = e.get("dimensions_mm") or [1000, 1000]
         tile = to_metres(t.tile) if t.tile is not None else float(dims[0]) / 1000.0
         relief = to_metres(t.relief) if t.relief is not None else None
-        mats[m.unreal] = {"asset": t.asset, "maps": maps, "tile_m": tile, "tint": t.tint, "value": t.value, "macro": t.macro, "relief_m": relief}
+        mats[m.unreal] = {"asset": t.asset, "maps": maps, "tile_m": tile, "tint": t.tint, "value": t.value, "macro": t.macro, "relief_m": relief, **({"turned": True} if t.grain == "v" else {})}
     models = {k: str((root / v["blend"]).resolve()) for k, v in idx["models"].items() if (root / v["blend"]).exists()}
     sky = None
     if spec.site and spec.site.sky and spec.site.sky.hdri in idx.get("hdris", {}):

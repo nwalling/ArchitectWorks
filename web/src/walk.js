@@ -16,10 +16,11 @@ const WALK = 1.5;      // m/s
 const RUN = 4.0;
 
 export class Mover {
-  constructor(camera, dom, { terrain, solids, floors, onMode }) {
+  constructor(camera, dom, { terrain, solids, floors, furniture = [], onMode }) {
     this.camera = camera;
     this.dom = dom;
     this.terrain = terrain;     // Terrain (height lookup) or null
+    this.furniture = furniture; // of those, what you cannot step up onto either
     this.solids = solids;       // meshes that stop you (walls, columns: not glass)
     this.floors = floors;       // meshes you can stand on (all the house)
     this.onMode = onMode || (() => {});
@@ -176,6 +177,12 @@ export class Mover {
       const o = this.feet.clone();
       o.y += h;
       const hit = this._cast(o, dir, dist + RADIUS, this.solids);
+      if (hit) best = Math.min(best, Math.max(0, hit.distance - RADIUS));
+    }
+    if (this.furniture.length) { // seats, low tables, beds
+      const o = this.feet.clone();
+      o.y += 0.3;
+      const hit = this._cast(o, dir, dist + RADIUS, this.furniture);
       if (hit) best = Math.min(best, Math.max(0, hit.distance - RADIUS));
     }
     return best;

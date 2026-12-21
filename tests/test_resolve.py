@@ -112,7 +112,7 @@ def test_building_size(resolved):
     from architectworks.geom.xform import transformed_box_bounds
 
     for p in resolved["placements"]:
-        if p["category"] == "Fixtures":
+        if p["category"] in ("Fixtures", "Furnishings"):
             continue
         c = comps[p["component"]]
         pts.extend(transformed_box_bounds(tuple(map(tuple, p["matrix"])), tuple(c["bounds"]["min"]), tuple(c["bounds"]["max"])))

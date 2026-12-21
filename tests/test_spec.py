@@ -1,11 +1,12 @@
 import copy
+import json
 
 import pytest
 import yaml
 from pydantic import ValidationError
 
 from architectworks.spec.model import BuildingSpec, json_schema
-from tests.conftest import EXAMPLE
+from tests.conftest import EXAMPLE, ROOT
 
 
 def raw():
@@ -70,3 +71,8 @@ def test_json_schema_is_generated():
     schema = json_schema()
     assert "BuildingSpec" in schema.get("title", "") or "properties" in schema
     assert "elements" in schema["properties"]
+
+
+def test_the_published_schema_is_current():
+    """schema/building-spec.schema.json is what `aw schema` prints."""
+    assert json.loads((ROOT / "schema" / "building-spec.schema.json").read_text()) == json.loads(json.dumps(json_schema()))

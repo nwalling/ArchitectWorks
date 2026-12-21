@@ -14,6 +14,10 @@ repeats without a seam.
 Pacific stonecrop (blue-grey and wine-red rosettes, a few green), moss gone
 gold where the sun dries it and staying green in the shade, and here and
 there the pumice-and-grit growing medium showing through.
+
+``hex_tile_charcoal``: a floor of hexagonal clay tiles about 8" across the
+flats, charcoal with a little brown in it, each fired a shade differently
+and worn to a soft sheen, in a paler sanded grout.
 """
 
 from __future__ import annotations
@@ -312,7 +316,69 @@ def living_roof(px: int = 2048, tile_m: float = 1.2, seed: int = 23) -> dict[str
     return {"diff": col, "nor": n * 0.5 + 0.5, "rough": rough, "arm": arm, "disp": disp, "relief_m": hi - lo, "rosettes": laid}
 
 
+HEX_COLUMNS, HEX_ROWS = 7, 8  # tiles across one repeat, and rows up it: regular to within 1 %
+
+
+def hex_tile(px: int = 2048, tile_m: float = 1.42, seed: int = 31) -> dict[str, np.ndarray]:
+    """Hexagonal floor tiles, points up, with grouted joints."""
+    rng = np.random.default_rng(seed)
+    m = tile_m / px
+    w = tile_m / HEX_COLUMNS  # across the flats
+    row = tile_m / HEX_ROWS
+    y, x = np.meshgrid((np.arange(px) + 0.5) * m, (np.arange(px) + 0.5) * m, indexing="ij")
+    # the nearest two tile centres: how far to the joint between them
+    best, second = np.full((px, px), np.inf), np.full((px, px), np.inf)
+    gap2 = np.zeros((px, px))
+    label = np.zeros((px, px), int)
+    cxs, cys = np.zeros((px, px)), np.zeros((px, px))
+    sx, sy = np.zeros((px, px)), np.zeros((px, px))
+    for r in range(-1, HEX_ROWS + 1):
+        for c in range(-1, HEX_COLUMNS + 1):
+            cx, cy = (c + 0.5 + 0.5 * (r % 2)) * w, (r + 0.5) * row
+            d = np.hypot(x - cx, y - cy)
+            closer = d < best
+            sx, sy = np.where(closer, cxs, np.where(d < second, cx, sx)), np.where(closer, cys, np.where(d < second, cy, sy))
+            second = np.where(closer, best, np.minimum(second, d))
+            best = np.where(closer, d, best)
+            label = np.where(closer, (r % HEX_ROWS) * HEX_COLUMNS + c % HEX_COLUMNS, label)
+            cxs, cys = np.where(closer, cx, cxs), np.where(closer, cy, cys)
+    apart = np.maximum(np.hypot(sx - cxs, sy - cys), 1e-9)
+    gap2 = (second**2 - best**2) / (2 * apart)  # distance to the line midway between the two
+    n = HEX_COLUMNS * HEX_ROWS
+    shade = rng.normal(1.0, 0.10, n).clip(0.78, 1.25)
+    warm = rng.normal(0.0, 0.5, n).clip(-1, 1)
+    tilt = rng.normal(0.0, 0.0011, (n, 2))  # no tile lies dead level
+    base = np.array([0.205, 0.190, 0.178])
+    brown = np.array([0.030, 0.008, -0.010])
+    cloud = noise((px, px), 0.05 / m, rng)
+    grain = noise((px, px), 0.003 / m, rng)
+    col = (base + warm[label][..., None] * brown) * (shade[label] * (1.0 + 0.10 * cloud + 0.035 * grain))[..., None]
+    joint = 0.0028  # half the joint
+    edge = np.clip((gap2 - joint) / 0.0025, 0, 1)  # 0 in the grout, 1 on the tile
+    lip = np.sin(edge * math.pi / 2)
+    sand = noise((px, px), 0.0012 / m, rng)
+    grout = np.array([0.47, 0.44, 0.40]) * (1.0 + 0.10 * sand + 0.08 * cloud)[..., None]
+    on = np.clip((gap2 - joint) / 0.0009 + 0.5, 0, 1)[..., None]
+    col = grout * (1 - on) + col * on
+    # worn edges take the light
+    rim = np.exp(-(((gap2 - joint - 0.0018) / 0.0013) ** 2))[..., None]
+    col = col * (1 + 0.16 * rim)
+    height = 0.0022 * lip + 0.0002 * cloud + 0.00006 * grain
+    height = height + (tilt[label, 0] * (x - cxs) + tilt[label, 1] * (y - cys)) * edge
+    rough = np.where(on[..., 0] > 0.5, 0.40 + 0.07 * cloud + 0.03 * grain, 0.92)
+    lo, hi = float(height.min()), float(height.max())
+    ao = np.where(edge < 1, 0.72 + 0.28 * edge, 1.0)
+    hm = height / m
+    dhx = (np.roll(hm, -1, 1) - np.roll(hm, 1, 1)) / 2.0
+    dhy = (np.roll(hm, -1, 0) - np.roll(hm, 1, 0)) / 2.0
+    nor = np.stack([-dhx, dhy, np.ones_like(hm)], -1)
+    nor /= np.linalg.norm(nor, axis=-1, keepdims=True)
+    rough = np.clip(rough, 0, 1)
+    return {"diff": np.clip(col, 0, 1), "nor": nor * 0.5 + 0.5, "rough": rough, "arm": np.stack([ao, rough, np.zeros_like(rough)], -1), "disp": (height - lo) / (hi - lo), "relief_m": hi - lo}
+
+
 GENERATED = {
+    "hex_tile_charcoal": {"make": hex_tile, "tile_m": 1.42, "version": 1, "note": "charcoal hexagonal clay tiles in pale grout"},
     "big_sur_river_rock": {"make": river_rock, "tile_m": 1.6, "note": "rounded Big Sur River cobbles in mortar"},
     "big_sur_living_roof": {"make": living_roof, "tile_m": 1.2, "version": 1, "note": "stonecrop and moss on a green roof, late summer"},
 }

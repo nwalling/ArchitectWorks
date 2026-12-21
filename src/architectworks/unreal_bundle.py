@@ -18,6 +18,7 @@ from architectworks.geom.xform import (
     ue_quat_xyzw,
     ue_rotator_from_quat,
 )
+from architectworks.resolve.model import LOOSE
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 UNREAL_SCRIPTS = ("import_unreal.py", "check_import.py")
@@ -60,7 +61,7 @@ def build_manifest(resolved: dict[str, Any]) -> dict[str, Any]:
         q = ue_quat_xyzw(m)
         wmin_b, wmax_b = transformed_box_bounds(m, tuple(c["bounds"]["min"]), tuple(c["bounds"]["max"]))
         wmin, wmax = ue_bounds_cm(wmin_b, wmax_b)
-        if p["category"] != "Fixtures":
+        if p["category"] not in LOOSE:
             bmin_all = [min(a, b) for a, b in zip(bmin_all, wmin)]
             bmax_all = [max(a, b) for a, b in zip(bmax_all, wmax)]
         placements.append(

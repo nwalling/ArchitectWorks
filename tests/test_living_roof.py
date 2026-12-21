@@ -17,6 +17,11 @@ from tests.conftest import ROOT
 FLAT = ("roof_hall_n", "roof_hall_nw", "roof_hall_s")
 
 
+def roof_plants(house):
+    """What grows on the roofs; the list also holds the pots indoors."""
+    return [e for e in house["site"]["roof_planting"] if not e["roof"].startswith("interior_")]
+
+
 @pytest.fixture(scope="module")
 def spec():
     return load_spec(ROOT / "projects" / "example-house" / "house.yaml")
@@ -54,7 +59,7 @@ def test_flat_roofs_are_planted_mats(house):
 
 
 def test_plants_stand_on_the_roof_clear_of_its_edges(house):
-    planting = house["site"]["roof_planting"]
+    planting = roof_plants(house)
     assert {e["roof"] for e in planting} == set(FLAT)
     assert {e["model"] for e in planting} == {"sedum_spathulifolium", "dudleya_caespitosa", "dudleya_farinosa"}
     for rid in FLAT:
@@ -73,10 +78,10 @@ def test_plants_stand_on_the_roof_clear_of_its_edges(house):
 
 
 def test_plants_keep_out_of_the_skylight_flue_and_eaves(house, spec):
-    pts = np.array([p[:2] for e in house["site"]["roof_planting"] for p in e["points"]])
+    pts = np.array([p[:2] for e in roof_plants(house) for p in e["points"]])
     # nothing under a higher roof, or within 10" of where one comes down
     # (the cones run on under the flat roofs: only what rises above counts)
-    z = house["site"]["roof_planting"][0]["points"][0][2]
+    z = roof_plants(house)[0]["points"][0][2]
     comps = {c["name"]: c for c in house["components"]}
     above = []
     for p in house["placements"]:
@@ -103,7 +108,7 @@ def test_plants_keep_out_of_the_skylight_flue_and_eaves(house, spec):
 def test_drifts_cover_the_whole_roof(house):
     """The drifts spread over each roof: no stretch of the music-room roof is
     left bare, the hall north of it included."""
-    pts = np.array([p[:2] for e in house["site"]["roof_planting"] if e["roof"] == "roof_hall_s" for p in e["points"]])
+    pts = np.array([p[:2] for e in roof_plants(house) if e["roof"] == "roof_hall_s" for p in e["points"]])
     hall = np.mean([house["points"][k] for k in ("pav_living.v4", "pav_center.arc0.start")], axis=0)
     assert np.min(np.hypot(pts[:, 0] - hall[0], pts[:, 1] - hall[1])) < 1.2
 

@@ -13,7 +13,8 @@ from architectworks.resolve.clean import fit_pieces
 from architectworks.resolve.decks import expand_deck
 from architectworks.resolve.model import CATEGORIES, Model, Placement
 from architectworks.resolve.elements import expand_flue, expand_link, expand_member, expand_round_mass, expand_stone_ring
-from architectworks.resolve.floors import build_floors
+from architectworks.resolve.floors import build_floors, slab_shapes
+from architectworks.resolve.interior import expand_interior
 from architectworks.resolve.pavilion import expand_pavilion
 from architectworks.resolve.roofs import expand_flat_roof
 from architectworks.site import resolve_site
@@ -69,7 +70,17 @@ def resolve(spec: BuildingSpec, *, marker: bool = True) -> dict[str, Any]:
     # where elements meet, cut the pieces to fit round one another
     fit_pieces(model, {el.id: model.points[el.id] for el in spec.elements if el.pattern == "radial_pavilion"})
     build_floors(spec, model)
-    site = resolve_site(spec, model.footprints, model.points, model.outdoor, model.roof_planting)
+    interior = expand_interior(spec, model) if spec.interior else None
+    planted = [*model.roof_planting, *(interior.pop("plants") if interior else [])]
+    slabs = [(level, p) for level, _type, parts, _fps in slab_shapes(spec, model.footprints, model.covered, model.outdoor) for p in parts] if model.footprints else []
+    grade = spec.levels[spec.site.grade].elev if spec.site else None
+    site = resolve_site(spec, model.footprints, model.points, model.outdoor, planted, [p for _, p in slabs], [p for level, p in slabs if grade is not None and spec.levels[level].elev < grade])
+
+    # wood grain along every beam and board
+    grained = {m.unreal for m in spec.types.materials.values() if m.texture and m.texture.grain}
+    for c in model.components.values():
+        if c.uv == "box" and c.mesh.uv is None and grained.intersection(c.material_slots):
+            c.mesh.uv = g.along_uvs(c.mesh)
 
     materials = {
         m.unreal: {
@@ -80,6 +91,7 @@ def resolve(spec: BuildingSpec, *, marker: bool = True) -> dict[str, Any]:
             **({"roughness": m.roughness} if m.roughness is not None else {}),
             "transmission": m.transmission,
             "ior": m.ior,
+            **({"glow": m.glow} if m.glow else {}),
         }
         for m in spec.types.materials.values()
     }
@@ -116,6 +128,7 @@ def resolve(spec: BuildingSpec, *, marker: bool = True) -> dict[str, Any]:
         "derived": model.derived,
         "points": {k: [round(x, 6) + 0.0, round(y, 6) + 0.0] for k, (x, y) in sorted(model.points.items())},
         "open_items": [o.model_dump(mode="json", exclude_none=True) for o in spec.open_items],
+        **({"interior": interior} if interior else {}),
         **({"site": site} if site else {}),
     }
 

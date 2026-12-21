@@ -137,7 +137,8 @@
       "roof",
       "ring",
       "dome",
-      "plate"
+      "plate",
+      "flue"
      ],
      "title": "Kind",
      "type": "string"
@@ -246,6 +247,19 @@
      "description": "walls: masonry facing outside the dimensioned face",
      "title": "Facing"
     },
+    "lining": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "material of the inside face: a wall's room side (plaster), a roof's underside (the ceiling), a slab's top (the floor finish)",
+     "title": "Lining"
+    },
     "rise": {
      "anyOf": [
       {
@@ -261,6 +275,63 @@
      ],
      "default": null,
      "title": "Rise"
+    },
+    "diameter": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "flues: pipe diameter",
+     "title": "Diameter"
+    },
+    "cap_diameter": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "flues: diameter of the ball cap",
+     "title": "Cap Diameter"
+    },
+    "head": {
+     "default": "ball",
+     "description": "flues: a plain ball cap, or a turbine ventilator whose vanes turn in the wind",
+     "enum": [
+      "ball",
+      "turbine"
+     ],
+     "title": "Head",
+     "type": "string"
+    },
+    "head_material": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "flues: material of the cap, when not the pipe's",
+     "title": "Head Material"
     },
     "collision": {
      "default": true,
@@ -327,6 +398,43 @@
      "description": "pitch stated in a general note, for cross-checking",
      "title": "Nominal Pitch"
     },
+    "down_to": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "level id: where the roof's edge runs along the plan's sides rather than over a stone arc, it carries on down past them until its top reaches this level, to sit flush on the flat roofs round the pavilion",
+     "title": "Down To"
+    },
+    "end_wall": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/EndWallSpec"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "with span: arcs, a wall (a panel type) under each cut edge of the cone, from the lantern or the flat roofs up to the roof"
+    },
+    "barge": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/TypeRef"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "a beam type capping each cut edge of the cone, from the ring down to the eave or onto the flat roofs, its top flush with the roofing; at the ends of a glazed run it stands in for the hip rafter"
+    },
     "src": {
      "$ref": "#/$defs/Source"
     }
@@ -383,6 +491,718 @@
    "title": "ControlPoint",
    "type": "object"
   },
+  "Deck": {
+   "additionalProperties": false,
+   "description": "Low decking outside glazed walls, its top at the floor. Each run is a\nchain of points along the glazing line; the deck lies on the side of the\nchain away from the floor slab. Boards run parallel to each stretch of\nwall, laid from the outer edge in, and meet the next stretch's boards on\nthe mitre; the last board is ripped to meet the slab. A rim board runs\nunder the outer edge and down into the ground.",
+   "properties": {
+    "id": {
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "title": "Id",
+     "type": "string"
+    },
+    "pattern": {
+     "const": "deck",
+     "title": "Pattern",
+     "type": "string"
+    },
+    "name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Name"
+    },
+    "floor": {
+     "description": "level id: the top of the boards",
+     "title": "Floor",
+     "type": "string"
+    },
+    "type": {
+     "description": "a beam type: the board's width and thickness",
+     "title": "Type",
+     "type": "string"
+    },
+    "gap": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "1/4",
+     "description": "between boards",
+     "title": "Gap"
+    },
+    "width": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "out from the glazing line to the deck's outer edge",
+     "title": "Width"
+    },
+    "rim": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "beam type of the rim board under the outer edge: thickness and depth",
+     "title": "Rim"
+    },
+    "runs": {
+     "description": "chains of named points or plan coordinates along the glazing line",
+     "items": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "maxItems": 2,
+         "minItems": 2,
+         "prefixItems": [
+          {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "format": "fraction",
+             "type": "string"
+            }
+           ]
+          },
+          {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "format": "fraction",
+             "type": "string"
+            }
+           ]
+          }
+         ],
+         "type": "array"
+        }
+       ]
+      },
+      "type": "array"
+     },
+     "minItems": 1,
+     "title": "Runs",
+     "type": "array"
+    },
+    "radial_ends": {
+     "default": [],
+     "description": "run ends at these pavilion vertices (pav.vK) are cut on the pavilion's radial line through the vertex, the corner's mitre, rather than square, so the deck runs on past the column out to the wall beyond it",
+     "items": {
+      "type": "string"
+     },
+     "title": "Radial Ends",
+     "type": "array"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "id",
+    "pattern",
+    "floor",
+    "type",
+    "width",
+    "runs",
+    "src"
+   ],
+   "title": "Deck",
+   "type": "object"
+  },
+  "DoorSpec": {
+   "additionalProperties": false,
+   "description": "The glazing in each bay: ``type`` is the glass, ``frame`` the frame\nmembers (face width and depth); two panels make a sliding pair on two\ntracks, one is a fixed pane.",
+   "properties": {
+    "type": {
+     "title": "Type",
+     "type": "string"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "frame": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Frame"
+    },
+    "panels": {
+     "default": 1,
+     "enum": [
+      1,
+      2
+     ],
+     "title": "Panels",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "title": "DoorSpec",
+   "type": "object"
+  },
+  "EaveSpec": {
+   "additionalProperties": false,
+   "description": "Trim that closes the conical roof's edges: a fascia over the rafter\ntails at the eave, and a frieze from the top of the stone wall up to the\nunderside of the roof.",
+   "properties": {
+    "fascia": {
+     "description": "a beam type: thickness and depth of the fascia board",
+     "title": "Fascia",
+     "type": "string"
+    },
+    "frieze": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "a beam type for the frieze above the stone arcs",
+     "title": "Frieze"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "fascia",
+    "src"
+   ],
+   "title": "EaveSpec",
+   "type": "object"
+  },
+  "EndWallSpec": {
+   "additionalProperties": false,
+   "description": "What closes the opening under a cone's cut edge, where its span stops\nshort of the glass.",
+   "properties": {
+    "type": {
+     "title": "Type",
+     "type": "string"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "base": {
+     "description": "level id the wall stands on outside the plan (the underside of the flat roofs it rises from)",
+     "title": "Base",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "base"
+   ],
+   "title": "EndWallSpec",
+   "type": "object"
+  },
+  "FlatRoof": {
+   "additionalProperties": false,
+   "description": "A flat roof over an outline traced on the roof plan. Where another\nroof rises above it, it is cut back to meet that roof.",
+   "properties": {
+    "id": {
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "title": "Id",
+     "type": "string"
+    },
+    "pattern": {
+     "const": "flat_roof",
+     "title": "Pattern",
+     "type": "string"
+    },
+    "name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Name"
+    },
+    "floor": {
+     "description": "level of the floor it covers",
+     "title": "Floor",
+     "type": "string"
+    },
+    "type": {
+     "description": "a roof type: thickness and material",
+     "title": "Type",
+     "type": "string"
+    },
+    "top": {
+     "description": "level id of the top of the roof",
+     "title": "Top",
+     "type": "string"
+    },
+    "outline": {
+     "description": "named points or plan coordinates, in order",
+     "items": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "format": "fraction",
+            "type": "string"
+           }
+          ]
+         },
+         {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "format": "fraction",
+            "type": "string"
+           }
+          ]
+         }
+        ],
+        "type": "array"
+       }
+      ]
+     },
+     "minItems": 3,
+     "title": "Outline",
+     "type": "array"
+    },
+    "circles": {
+     "default": [],
+     "description": "round pieces added to the outline",
+     "items": {
+      "$ref": "#/$defs/OutlineCircle"
+     },
+     "title": "Circles",
+     "type": "array"
+    },
+    "trim": {
+     "default": true,
+     "description": "cut away wherever another roof is above this one",
+     "title": "Trim",
+     "type": "boolean"
+    },
+    "skylights": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/FlatRoofSkylight"
+     },
+     "title": "Skylights",
+     "type": "array"
+    },
+    "fascia": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "a beam type run round the drawn edge (not where it is cut back), standing 1\" proud of the roof as a gravel stop",
+     "title": "Fascia"
+    },
+    "living": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/LivingRoof"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "a green roof: plants set into the roof's planted mat"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "id",
+    "pattern",
+    "floor",
+    "type",
+    "top",
+    "outline",
+    "src"
+   ],
+   "title": "FlatRoof",
+   "type": "object"
+  },
+  "FlatRoofSkylight": {
+   "additionalProperties": false,
+   "description": "A glass skylight standing on a flat roof. A gable has glass on both\nslopes and triangular ends; a shed has one slope, a back and two\nright-triangle ends, rising to the left of ``axis``. A ridge beam runs\nalong the top and past the ends, its tips turned up by ``beam_lift``.",
+   "properties": {
+    "type": {
+     "title": "Type",
+     "type": "string"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "form": {
+     "default": "gable",
+     "enum": [
+      "gable",
+      "shed"
+     ],
+     "title": "Form",
+     "type": "string"
+    },
+    "center": {
+     "description": "plan centre of the skylight's footprint",
+     "maxItems": 2,
+     "minItems": 2,
+     "prefixItems": [
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      },
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      }
+     ],
+     "title": "Center",
+     "type": "array"
+    },
+    "length": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "along the ridge",
+     "title": "Length"
+    },
+    "width": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "across the ridge in plan: eave to eave (gable), low edge to high edge (shed)",
+     "title": "Width"
+    },
+    "rise": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "title": "Rise"
+    },
+    "axis": {
+     "description": "plan direction of the ridge, counter-clockwise from +X",
+     "title": "Axis",
+     "type": "number"
+    },
+    "frame": {
+     "description": "type of the ends, back and ridge beam",
+     "title": "Frame",
+     "type": "string"
+    },
+    "beam_overhang": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "how far the ridge beam runs past each end",
+     "title": "Beam Overhang"
+    },
+    "beam_lift": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "how far the ridge beam's tips turn up",
+     "title": "Beam Lift"
+    }
+   },
+   "required": [
+    "type",
+    "center",
+    "length",
+    "width",
+    "rise",
+    "axis",
+    "frame"
+   ],
+   "title": "FlatRoofSkylight",
+   "type": "object"
+  },
+  "FloorPatch": {
+   "additionalProperties": false,
+   "description": "Floor where no element's footprint reaches: the resolver lays only\nwhat no slab or deck already covers inside ``outline``.",
+   "properties": {
+    "id": {
+     "pattern": "^[a-z0-9_]+$",
+     "title": "Id",
+     "type": "string"
+    },
+    "level": {
+     "title": "Level",
+     "type": "string"
+    },
+    "type": {
+     "description": "slab type",
+     "title": "Type",
+     "type": "string"
+    },
+    "outline": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "format": "fraction",
+            "type": "string"
+           }
+          ]
+         },
+         {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "format": "fraction",
+            "type": "string"
+           }
+          ]
+         }
+        ],
+        "type": "array"
+       }
+      ]
+     },
+     "minItems": 3,
+     "title": "Outline",
+     "type": "array"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "id",
+    "level",
+    "type",
+    "outline",
+    "src"
+   ],
+   "title": "FloorPatch",
+   "type": "object"
+  },
+  "FloorStep": {
+   "additionalProperties": false,
+   "description": "A solid step standing on ``level``, ``up`` high at its top.",
+   "properties": {
+    "id": {
+     "pattern": "^[a-z0-9_]+$",
+     "title": "Id",
+     "type": "string"
+    },
+    "level": {
+     "title": "Level",
+     "type": "string"
+    },
+    "up": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "title": "Up"
+    },
+    "type": {
+     "description": "slab type: its material, and its lining as the tread",
+     "title": "Type",
+     "type": "string"
+    },
+    "outline": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "format": "fraction",
+            "type": "string"
+           }
+          ]
+         },
+         {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "format": "fraction",
+            "type": "string"
+           }
+          ]
+         }
+        ],
+        "type": "array"
+       }
+      ]
+     },
+     "minItems": 3,
+     "title": "Outline",
+     "type": "array"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "id",
+    "level",
+    "up",
+    "type",
+    "outline",
+    "src"
+   ],
+   "title": "FloorStep",
+   "type": "object"
+  },
   "Floors": {
    "additionalProperties": false,
    "properties": {
@@ -397,11 +1217,145 @@
       }
      ],
      "default": "0",
-     "description": "close gaps narrower than twice this between footprints on one level",
+     "description": "close gaps narrower than twice this between footprints on one level, where a flat roof covers them",
      "title": "Gap Fill"
+    },
+    "patches": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/FloorPatch"
+     },
+     "title": "Patches",
+     "type": "array"
+    },
+    "steps": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/FloorStep"
+     },
+     "title": "Steps",
+     "type": "array"
     }
    },
    "title": "Floors",
+   "type": "object"
+  },
+  "Flue": {
+   "additionalProperties": false,
+   "description": "A round flue pipe rising from a masonry mass to a ball cap.",
+   "properties": {
+    "id": {
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "title": "Id",
+     "type": "string"
+    },
+    "pattern": {
+     "const": "flue",
+     "title": "Pattern",
+     "type": "string"
+    },
+    "name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Name"
+    },
+    "center": {
+     "title": "Center",
+     "type": "string"
+    },
+    "floor": {
+     "title": "Floor",
+     "type": "string"
+    },
+    "type": {
+     "description": "a flue type: pipe and cap diameters",
+     "title": "Type",
+     "type": "string"
+    },
+    "base": {
+     "description": "level id where the pipe starts",
+     "title": "Base",
+     "type": "string"
+    },
+    "top": {
+     "description": "level id of the top of the cap",
+     "title": "Top",
+     "type": "string"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "id",
+    "pattern",
+    "center",
+    "floor",
+    "type",
+    "base",
+    "top",
+    "src"
+   ],
+   "title": "Flue",
+   "type": "object"
+  },
+  "GlazedReturnSpec": {
+   "additionalProperties": false,
+   "description": "Fixed glass closing the slot between a glazed run's end column and a\nstone arc that ends just beyond it: a pane on the column's radial line\nfrom the column out to the wall's inside face, its head under the roof's\nbarge beam, held where it meets the masonry by a bracket of ``frame``.",
+   "properties": {
+    "type": {
+     "title": "Type",
+     "type": "string"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "ends": {
+     "items": {
+      "enum": [
+       "start",
+       "end"
+      ],
+      "type": "string"
+     },
+     "minItems": 1,
+     "title": "Ends",
+     "type": "array"
+    },
+    "frame": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "beam type of the bracket at the wall and the sill at the floor",
+     "title": "Frame"
+    }
+   },
+   "required": [
+    "type",
+    "ends"
+   ],
+   "title": "GlazedReturnSpec",
    "type": "object"
   },
   "GlazedRoofSpec": {
@@ -449,6 +1403,19 @@
      "description": "level id of the top of header",
      "title": "Top",
      "type": "string"
+    },
+    "blocking": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "beam type of the continuous blocking that fills from the top of header up to the glass roof",
+     "title": "Blocking"
     }
    },
    "required": [
@@ -456,6 +1423,801 @@
     "top"
    ],
    "title": "HeaderSpec",
+   "type": "object"
+  },
+  "Interior": {
+   "additionalProperties": false,
+   "description": "Furniture, lamps and indoor plants: a decorating scheme, not part of\nthe drawings unless ``src`` says so.",
+   "properties": {
+    "finish": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "description": "part (wood, cloth, metal, ...) -> material id",
+     "title": "Finish",
+     "type": "object"
+    },
+    "pieces": {
+     "additionalProperties": {
+      "$ref": "#/$defs/InteriorPiece"
+     },
+     "title": "Pieces",
+     "type": "object"
+    },
+    "rooms": {
+     "items": {
+      "$ref": "#/$defs/InteriorRoom"
+     },
+     "title": "Rooms",
+     "type": "array"
+    },
+    "views": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/InteriorView"
+     },
+     "title": "Views",
+     "type": "array"
+    },
+    "exposure": {
+     "default": 0.0,
+     "description": "stops, for the indoor renders",
+     "title": "Exposure",
+     "type": "number"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "pieces",
+    "rooms",
+    "src"
+   ],
+   "title": "Interior",
+   "type": "object"
+  },
+  "InteriorItem": {
+   "additionalProperties": false,
+   "properties": {
+    "piece": {
+     "title": "Piece",
+     "type": "string"
+    },
+    "id": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9_]+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "only needed where something else stands on it",
+     "title": "Id"
+    },
+    "at": {
+     "default": [
+      "0",
+      "0"
+     ],
+     "description": "plan offset from the room's centre (from the middle of the piece it stands on)",
+     "maxItems": 2,
+     "minItems": 2,
+     "prefixItems": [
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      },
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      }
+     ],
+     "title": "At",
+     "type": "array"
+    },
+    "turn": {
+     "default": 0.0,
+     "description": "counter-clockwise; at 0 a piece faces plan +Y",
+     "title": "Turn",
+     "type": "number"
+    },
+    "up": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "height above the floor, or above what it stands on",
+     "title": "Up"
+    },
+    "atop": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "id of the item in this room it stands on",
+     "title": "Atop"
+    }
+   },
+   "required": [
+    "piece"
+   ],
+   "title": "InteriorItem",
+   "type": "object"
+  },
+  "InteriorLamp": {
+   "additionalProperties": false,
+   "description": "A lit lamp's light, as a small warm sphere.",
+   "properties": {
+    "at": {
+     "default": [
+      "0",
+      "0"
+     ],
+     "maxItems": 2,
+     "minItems": 2,
+     "prefixItems": [
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      },
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      }
+     ],
+     "title": "At",
+     "type": "array"
+    },
+    "lamp": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "id of the lamp in this room it belongs to",
+     "title": "Lamp"
+    },
+    "up": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "height above the floor, or above the foot of the lamp it is in",
+     "title": "Up"
+    },
+    "watts": {
+     "description": "radiant power, as Blender counts it",
+     "exclusiveMinimum": 0,
+     "title": "Watts",
+     "type": "number"
+    },
+    "kelvin": {
+     "default": 2700.0,
+     "maximum": 8000,
+     "minimum": 1500,
+     "title": "Kelvin",
+     "type": "number"
+    },
+    "radius": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "2",
+     "title": "Radius"
+    }
+   },
+   "required": [
+    "up",
+    "watts"
+   ],
+   "title": "InteriorLamp",
+   "type": "object"
+  },
+  "InteriorPiece": {
+   "additionalProperties": false,
+   "description": "A kind of furniture: one of the forms drawn in architectworks.geom.pieces,\nto a size, each of its parts finished in a material.",
+   "properties": {
+    "form": {
+     "title": "Form",
+     "type": "string"
+    },
+    "size": {
+     "anyOf": [
+      {
+       "maxItems": 3,
+       "minItems": 3,
+       "prefixItems": [
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        },
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        },
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        }
+       ],
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "width, depth, height; default: the form's usual size",
+     "title": "Size"
+    },
+    "finish": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "description": "part of the form -> material id, over interior.finish",
+     "title": "Finish",
+     "type": "object"
+    },
+    "bend": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "sofas, benches, bookcases, rugs: curved so that the back follows a wall of this radius; the piece's origin becomes the wall's centre",
+     "title": "Bend"
+    },
+    "drop": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "pendants: length of cord above the lamp",
+     "title": "Drop"
+    },
+    "bar": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "pendants: length of the rod the cord hangs from",
+     "title": "Bar"
+    },
+    "seats": {
+     "anyOf": [
+      {
+       "maximum": 8,
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Seats"
+    },
+    "seed": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Seed"
+    },
+    "shape": {
+     "anyOf": [
+      {
+       "enum": [
+        "rect",
+        "round",
+        "pebble"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "rugs",
+     "title": "Shape"
+    },
+    "note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Note"
+    }
+   },
+   "required": [
+    "form"
+   ],
+   "title": "InteriorPiece",
+   "type": "object"
+  },
+  "InteriorPlant": {
+   "additionalProperties": false,
+   "properties": {
+    "polyhaven": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9_]+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Polyhaven"
+    },
+    "native": {
+     "anyOf": [
+      {
+       "enum": [
+        "dudleya_farinosa",
+        "dudleya_caespitosa",
+        "hesperoyucca_whipplei",
+        "sedum_spathulifolium",
+        "eriogonum_latifolium"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Native"
+    },
+    "at": {
+     "default": [
+      "0",
+      "0"
+     ],
+     "maxItems": 2,
+     "minItems": 2,
+     "prefixItems": [
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      },
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      }
+     ],
+     "title": "At",
+     "type": "array"
+    },
+    "pot": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "id of the pot in this room it grows in",
+     "title": "Pot"
+    },
+    "scale": {
+     "default": 1.0,
+     "exclusiveMinimum": 0,
+     "title": "Scale",
+     "type": "number"
+    },
+    "turn": {
+     "default": 0.0,
+     "title": "Turn",
+     "type": "number"
+    },
+    "variant": {
+     "default": 0,
+     "description": "which of the model's plants, counted from 0",
+     "minimum": 0,
+     "title": "Variant",
+     "type": "integer"
+    }
+   },
+   "title": "InteriorPlant",
+   "type": "object"
+  },
+  "InteriorRoom": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "pattern": "^[a-z0-9_]+$",
+     "title": "Id",
+     "type": "string"
+    },
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "center": {
+     "description": "control or named point the offsets are from",
+     "title": "Center",
+     "type": "string"
+    },
+    "level": {
+     "title": "Level",
+     "type": "string"
+    },
+    "items": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/InteriorItem"
+     },
+     "title": "Items",
+     "type": "array"
+    },
+    "plants": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/InteriorPlant"
+     },
+     "title": "Plants",
+     "type": "array"
+    },
+    "lamps": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/InteriorLamp"
+     },
+     "title": "Lamps",
+     "type": "array"
+    },
+    "note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Note"
+    }
+   },
+   "required": [
+    "id",
+    "name",
+    "center",
+    "level"
+   ],
+   "title": "InteriorRoom",
+   "type": "object"
+  },
+  "InteriorView": {
+   "additionalProperties": false,
+   "description": "Where to stand indoors: a camera for the renders and a standpoint in\nthe web explorer.",
+   "properties": {
+    "id": {
+     "pattern": "^[a-z0-9-]+$",
+     "title": "Id",
+     "type": "string"
+    },
+    "label": {
+     "title": "Label",
+     "type": "string"
+    },
+    "room": {
+     "title": "Room",
+     "type": "string"
+    },
+    "eye": {
+     "maxItems": 2,
+     "minItems": 2,
+     "prefixItems": [
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      },
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      }
+     ],
+     "title": "Eye",
+     "type": "array"
+    },
+    "height": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "60",
+     "description": "of the lens above the room's floor",
+     "title": "Height"
+    },
+    "target": {
+     "maxItems": 2,
+     "minItems": 2,
+     "prefixItems": [
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      },
+      {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "format": "fraction",
+         "type": "string"
+        }
+       ]
+      }
+     ],
+     "title": "Target",
+     "type": "array"
+    },
+    "target_height": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "40",
+     "title": "Target Height"
+    },
+    "lens": {
+     "default": 20.0,
+     "description": "focal length on a 36 mm wide sensor",
+     "exclusiveMaximum": 200,
+     "exclusiveMinimum": 5,
+     "title": "Lens",
+     "type": "number"
+    },
+    "exposure": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "stops, over interior.exposure",
+     "title": "Exposure"
+    }
+   },
+   "required": [
+    "id",
+    "label",
+    "room",
+    "eye",
+    "target"
+   ],
+   "title": "InteriorView",
+   "type": "object"
+  },
+  "LanternSpec": {
+   "additionalProperties": false,
+   "description": "A raised glass lantern on the pavilion's own hexagon: posts and fixed\nglass from the header up to a second header, and glass facets from there\nto the compression ring.",
+   "properties": {
+    "top": {
+     "description": "level id of the top of the lantern's header",
+     "title": "Top",
+     "type": "string"
+    },
+    "sides": {
+     "items": {
+      "type": "integer"
+     },
+     "minItems": 1,
+     "title": "Sides",
+     "type": "array"
+    },
+    "panel": {
+     "description": "panel type for the fixed glass",
+     "title": "Panel",
+     "type": "string"
+    },
+    "roof_panel": {
+     "description": "panel type for the glass facets",
+     "title": "Roof Panel",
+     "type": "string"
+    },
+    "header": {
+     "description": "beam type of the lantern's header",
+     "title": "Header",
+     "type": "string"
+    },
+    "skip_headers": {
+     "default": [],
+     "description": "sides whose header is a longer member modelled on its own",
+     "items": {
+      "type": "integer"
+     },
+     "title": "Skip Headers",
+     "type": "array"
+    },
+    "post": {
+     "description": "beam type of the posts, section across",
+     "title": "Post",
+     "type": "string"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "top",
+    "sides",
+    "panel",
+    "roof_panel",
+    "header",
+    "post",
+    "src"
+   ],
+   "title": "LanternSpec",
    "type": "object"
   },
   "Level": {
@@ -577,6 +2339,28 @@
      "description": "length written on the sheet, for cross-checking",
      "title": "Lettered"
     },
+    "frame": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "glazed links: beam type of the frame round the glass",
+     "title": "Frame"
+    },
+    "panels": {
+     "default": 1,
+     "enum": [
+      1,
+      2
+     ],
+     "title": "Panels",
+     "type": "integer"
+    },
     "src": {
      "$ref": "#/$defs/Source"
     }
@@ -592,6 +2376,61 @@
     "src"
    ],
    "title": "Link",
+   "type": "object"
+  },
+  "LivingRoof": {
+   "additionalProperties": false,
+   "description": "A green roof: the roof type's material is the planted mat (moss and\nstonecrop over a thin growing medium); these plants stand in it. They\nkeep ``margin`` clear of the roof's edges, of anything standing through\nit, and ``eave`` clear of a higher roof's eave.",
+   "properties": {
+    "plants": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/RoofPlant"
+     },
+     "title": "Plants",
+     "type": "array"
+    },
+    "margin": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "6",
+     "description": "clear of the roof's edges, flue flashings and skylight curbs",
+     "title": "Margin"
+    },
+    "eave": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "10",
+     "description": "clear of where a higher roof comes down onto this one",
+     "title": "Eave"
+    },
+    "seed": {
+     "default": 1,
+     "title": "Seed",
+     "type": "integer"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "src"
+   ],
+   "title": "LivingRoof",
    "type": "object"
   },
   "Material": {
@@ -616,6 +2455,78 @@
      "default": 1.0,
      "title": "Opacity",
      "type": "number"
+    },
+    "pattern": {
+     "anyOf": [
+      {
+       "enum": [
+        "rubble",
+        "shingles"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "procedural surface for previews (Blender), used when no texture is fetched",
+     "title": "Pattern"
+    },
+    "texture": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/TextureRef"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "metallic": {
+     "default": 0.0,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Metallic",
+     "type": "number"
+    },
+    "roughness": {
+     "anyOf": [
+      {
+       "maximum": 1.0,
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "surface roughness where no texture gives it",
+     "title": "Roughness"
+    },
+    "transmission": {
+     "default": 0.0,
+     "description": "1 for clear glass: light passes through and refracts, instead of fading by opacity",
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Transmission",
+     "type": "number"
+    },
+    "ior": {
+     "default": 1.5,
+     "maximum": 3.0,
+     "minimum": 1.0,
+     "title": "Ior",
+     "type": "number"
+    },
+    "glow": {
+     "default": 0.0,
+     "description": "light the surface gives off, in its own colour (Blender's emission strength): a lamp's shade or bulb",
+     "minimum": 0.0,
+     "title": "Glow",
+     "type": "number"
     }
    },
    "required": [
@@ -623,6 +2534,137 @@
     "color"
    ],
    "title": "Material",
+   "type": "object"
+  },
+  "Member": {
+   "additionalProperties": false,
+   "description": "A straight beam between two plan points, its top at a level.",
+   "properties": {
+    "id": {
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "title": "Id",
+     "type": "string"
+    },
+    "pattern": {
+     "const": "member",
+     "title": "Pattern",
+     "type": "string"
+    },
+    "name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Name"
+    },
+    "floor": {
+     "title": "Floor",
+     "type": "string"
+    },
+    "start": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        },
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        }
+       ],
+       "type": "array"
+      }
+     ],
+     "title": "Start"
+    },
+    "end": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        },
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        }
+       ],
+       "type": "array"
+      }
+     ],
+     "title": "End"
+    },
+    "top": {
+     "description": "level id of the top of the member",
+     "title": "Top",
+     "type": "string"
+    },
+    "type": {
+     "description": "a beam type",
+     "title": "Type",
+     "type": "string"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "id",
+    "pattern",
+    "floor",
+    "start",
+    "end",
+    "top",
+    "type",
+    "src"
+   ],
+   "title": "Member",
    "type": "object"
   },
   "OpenItem": {
@@ -681,6 +2723,34 @@
     "effect"
    ],
    "title": "OpenItem",
+   "type": "object"
+  },
+  "OutlineCircle": {
+   "additionalProperties": false,
+   "properties": {
+    "center": {
+     "description": "named point",
+     "title": "Center",
+     "type": "string"
+    },
+    "radius": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "title": "Radius"
+    }
+   },
+   "required": [
+    "center",
+    "radius"
+   ],
+   "title": "OutlineCircle",
    "type": "object"
   },
   "PlanPolygon": {
@@ -834,7 +2904,7 @@
      "$ref": "#/$defs/HeaderSpec"
     },
     "doors": {
-     "$ref": "#/$defs/TypeRef"
+     "$ref": "#/$defs/DoorSpec"
     },
     "stone_arcs": {
      "default": [],
@@ -851,6 +2921,17 @@
      "anyOf": [
       {
        "$ref": "#/$defs/RoofSpec"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "trellis": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/TrellisSpec"
       },
       {
        "type": "null"
@@ -939,6 +3020,20 @@
      "description": "level id of the top of the compression ring",
      "title": "Top"
     },
+    "curb": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "how far the ring's band stands above the roofing, as the skylight's curb",
+     "title": "Curb"
+    },
     "radius": {
      "anyOf": [
       {
@@ -991,6 +3086,115 @@
    "title": "RingSpec",
    "type": "object"
   },
+  "RoofPlant": {
+   "additionalProperties": false,
+   "description": "Plants set into a living roof's mat, in drifts.",
+   "properties": {
+    "polyhaven": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9_]+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "model id on polyhaven.com",
+     "title": "Polyhaven"
+    },
+    "native": {
+     "anyOf": [
+      {
+       "enum": [
+        "dudleya_farinosa",
+        "dudleya_caespitosa",
+        "hesperoyucca_whipplei",
+        "sedum_spathulifolium",
+        "eriogonum_latifolium"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "a Big Sur native modelled here",
+     "title": "Native"
+    },
+    "per_m2": {
+     "description": "plants per square metre of plantable roof",
+     "exclusiveMinimum": 0,
+     "title": "Per M2",
+     "type": "number"
+    },
+    "scale": {
+     "default": [
+      0.8,
+      1.2
+     ],
+     "maxItems": 2,
+     "minItems": 2,
+     "prefixItems": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "number"
+      }
+     ],
+     "title": "Scale",
+     "type": "array"
+    },
+    "spacing": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "least distance between two plants on the roof, of any kind, when this one is placed",
+     "title": "Spacing"
+    },
+    "drift": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "plants come in drifts about this far across; 0 scatters them evenly",
+     "title": "Drift"
+    },
+    "note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Note"
+    }
+   },
+   "required": [
+    "per_m2"
+   ],
+   "title": "RoofPlant",
+   "type": "object"
+  },
   "RoofSpec": {
    "additionalProperties": false,
    "properties": {
@@ -1021,6 +3225,28 @@
      "anyOf": [
       {
        "$ref": "#/$defs/TypeRef"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "eave": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/EaveSpec"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "lantern": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/LanternSpec"
       },
       {
        "type": "null"
@@ -1259,6 +3485,719 @@
    "title": "SillSpec",
    "type": "object"
   },
+  "Site": {
+   "additionalProperties": false,
+   "description": "Where the building stands and what is round it. Without a site plan\nalmost all of it is assumed, and says so.",
+   "properties": {
+    "location": {
+     "$ref": "#/$defs/SiteLocation"
+    },
+    "true_north": {
+     "description": "plan direction of true north, counter-clockwise from plan +X",
+     "title": "True North",
+     "type": "number"
+    },
+    "grade": {
+     "description": "level id of finished grade at the building",
+     "title": "Grade",
+     "type": "string"
+    },
+    "terrain": {
+     "$ref": "#/$defs/SiteTerrain"
+    },
+    "planting": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/SitePlanting"
+     },
+     "title": "Planting",
+     "type": "array"
+    },
+    "sun": {
+     "$ref": "#/$defs/SiteSun"
+    },
+    "sky": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/SiteSky"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "photos": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/SitePhoto"
+     },
+     "title": "Photos",
+     "type": "array"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "location",
+    "true_north",
+    "grade",
+    "terrain",
+    "sun",
+    "src"
+   ],
+   "title": "Site",
+   "type": "object"
+  },
+  "SiteBeds": {
+   "additionalProperties": false,
+   "description": "Garden beds round the building, mulched with gravel: the ground in\nthem is ``ground`` (a gravel texture) in place of the photographs', the\ngarden plantings grow only in them, and nothing wild does.",
+   "properties": {
+    "out": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "how far out from the building the beds reach; their edge wanders a metre or two, and on a site with a bare pad (terrain.bare) they keep to it",
+     "title": "Out"
+    },
+    "ground": {
+     "description": "material id of the gravel",
+     "title": "Ground",
+     "type": "string"
+    }
+   },
+   "required": [
+    "out",
+    "ground"
+   ],
+   "title": "SiteBeds",
+   "type": "object"
+  },
+  "SiteLocation": {
+   "additionalProperties": false,
+   "properties": {
+    "latitude": {
+     "maximum": 90,
+     "minimum": -90,
+     "title": "Latitude",
+     "type": "number"
+    },
+    "longitude": {
+     "maximum": 180,
+     "minimum": -180,
+     "title": "Longitude",
+     "type": "number"
+    },
+    "utc_offset": {
+     "description": "hours, for the sun's position",
+     "title": "Utc Offset",
+     "type": "number"
+    },
+    "note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Note"
+    }
+   },
+   "required": [
+    "latitude",
+    "longitude",
+    "utc_offset"
+   ],
+   "title": "SiteLocation",
+   "type": "object"
+  },
+  "SitePhoto": {
+   "additionalProperties": false,
+   "description": "A photograph of the site and the camera that took it: where it stood\nand which way it looked. Heading, tilt and angle of view are best fitted\nto the skyline against the elevation data, which is far enough away not\nto care where on the pad the photographer stood; the spot comes from\nwhat stands nearer. The build renders the same view beside it.",
+   "properties": {
+    "name": {
+     "description": "names the camera and the files",
+     "pattern": "^[a-z0-9-]+$",
+     "title": "Name",
+     "type": "string"
+    },
+    "file": {
+     "description": "the photograph, relative to the spec",
+     "title": "File",
+     "type": "string"
+    },
+    "at": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        },
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "format": "fraction",
+           "type": "string"
+          }
+         ]
+        }
+       ],
+       "type": "array"
+      }
+     ],
+     "description": "plan point the photograph was taken from",
+     "title": "At"
+    },
+    "eye": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "63",
+     "description": "height of the lens above the ground",
+     "title": "Eye"
+    },
+    "heading": {
+     "description": "compass bearing of the middle of the picture, clockwise from true north",
+     "title": "Heading",
+     "type": "number"
+    },
+    "pitch": {
+     "default": 0.0,
+     "description": "tilt above level",
+     "title": "Pitch",
+     "type": "number"
+    },
+    "roll": {
+     "default": 0.0,
+     "description": "turn of the picture about the line of sight, counter-clockwise as the photographer sees it",
+     "title": "Roll",
+     "type": "number"
+    },
+    "fov": {
+     "description": "angle of view across the picture's width",
+     "title": "Fov",
+     "type": "number"
+    },
+    "note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Note"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "name",
+    "file",
+    "at",
+    "heading",
+    "fov",
+    "src"
+   ],
+   "title": "SitePhoto",
+   "type": "object"
+  },
+  "SitePlanting": {
+   "additionalProperties": false,
+   "properties": {
+    "polyhaven": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9_]+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "model id on polyhaven.com",
+     "title": "Polyhaven"
+    },
+    "native": {
+     "anyOf": [
+      {
+       "enum": [
+        "dudleya_farinosa",
+        "dudleya_caespitosa",
+        "hesperoyucca_whipplei",
+        "sedum_spathulifolium",
+        "eriogonum_latifolium"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "a Big Sur native modelled here (`aw assets` makes it), in place of a Poly Haven model",
+     "title": "Native"
+    },
+    "count": {
+     "minimum": 0,
+     "title": "Count",
+     "type": "integer"
+    },
+    "near": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "nearest to the building",
+     "title": "Near"
+    },
+    "far": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "farthest from the building",
+     "title": "Far"
+    },
+    "scale": {
+     "default": [
+      0.8,
+      1.2
+     ],
+     "maxItems": 2,
+     "minItems": 2,
+     "prefixItems": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "number"
+      }
+     ],
+     "title": "Scale",
+     "type": "array"
+    },
+    "spacing": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "least distance between two of these",
+     "title": "Spacing"
+    },
+    "controls": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "description": "values for the model's own material controls, by input name (Poly Haven's grasses have 'Dead Amount', 0 green to 1 straw)",
+     "title": "Controls",
+     "type": "object"
+    },
+    "cover": {
+     "default": "any",
+     "description": "with real terrain: only where the aerial photograph shows this cover",
+     "enum": [
+      "any",
+      "canopy",
+      "scrub",
+      "grass",
+      "bare"
+     ],
+     "title": "Cover",
+     "type": "string"
+    },
+    "bearing": {
+     "anyOf": [
+      {
+       "maxItems": 2,
+       "minItems": 2,
+       "prefixItems": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "number"
+        }
+       ],
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "only within this compass sector as seen from the middle of the building: clockwise from the first bearing to the second",
+     "title": "Bearing"
+    },
+    "clear_views": {
+     "default": true,
+     "description": "spaced plants keep out of the site cameras' lines of sight to the building; false for a stand a photograph shows standing in one (then only the camera's own spot is kept clear). Plants lower than about knee height never block a view and are not kept out",
+     "title": "Clear Views",
+     "type": "boolean"
+    },
+    "garden": {
+     "default": false,
+     "description": "planted beds: may grow on the bare pad (terrain.bare), which nothing wild does; with terrain.beds, grows only in the beds",
+     "title": "Garden",
+     "type": "boolean"
+    },
+    "drift": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "plants come in drifts about this far across, with open ground between, as a garden or a bluff plants them; 0 scatters them evenly",
+     "title": "Drift"
+    },
+    "note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Note"
+    }
+   },
+   "required": [
+    "count",
+    "near",
+    "far"
+   ],
+   "title": "SitePlanting",
+   "type": "object"
+  },
+  "SiteSky": {
+   "additionalProperties": false,
+   "description": "A photographed sky (an HDRI from Poly Haven, CC0) for lighting and\nbackground. It is turned so its sun stands on the sun's computed\nbearing; its own sun height is reported against the computed one.",
+   "properties": {
+    "hdri": {
+     "description": "HDRI id on polyhaven.com; 'puresky' ones have no ground in them",
+     "pattern": "^[a-z0-9_]+$",
+     "title": "Hdri",
+     "type": "string"
+    },
+    "resolution": {
+     "default": "4k",
+     "enum": [
+      "1k",
+      "2k",
+      "4k",
+      "8k"
+     ],
+     "title": "Resolution",
+     "type": "string"
+    },
+    "exposure": {
+     "default": 0.0,
+     "description": "stops, applied in the render",
+     "title": "Exposure",
+     "type": "number"
+    },
+    "visibility_km": {
+     "default": 26.0,
+     "description": "how far a dark hill can be seen before the air hides it (meteorological range); distant ground fades toward the horizon accordingly",
+     "exclusiveMinimum": 0,
+     "title": "Visibility Km",
+     "type": "number"
+    }
+   },
+   "required": [
+    "hdri"
+   ],
+   "title": "SiteSky",
+   "type": "object"
+  },
+  "SiteSun": {
+   "additionalProperties": false,
+   "properties": {
+    "date": {
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+     "title": "Date",
+     "type": "string"
+    },
+    "time": {
+     "description": "local clock time",
+     "pattern": "^\\d{2}:\\d{2}$",
+     "title": "Time",
+     "type": "string"
+    }
+   },
+   "required": [
+    "date",
+    "time"
+   ],
+   "title": "SiteSun",
+   "type": "object"
+  },
+  "SiteTerrain": {
+   "additionalProperties": false,
+   "description": "Ground beyond the graded pad. Either invented (smooth rolling relief\nplus a steady fall, and far hills on the horizon) or, with ``source:\nusgs``, the real ground round ``location``: USGS 3DEP elevation and the\nNAIP aerial photographs, which also colour the ground and say where\ntrees, scrub and grass grow.",
+   "properties": {
+    "source": {
+     "default": "invented",
+     "enum": [
+      "invented",
+      "usgs"
+     ],
+     "title": "Source",
+     "type": "string"
+    },
+    "pad": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "graded ground at finished grade, measured out from the building",
+     "title": "Pad"
+    },
+    "blend": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "distance over which the pad eases into the terrain",
+     "title": "Blend"
+    },
+    "extent": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "half-width of the detailed terrain",
+     "title": "Extent"
+    },
+    "mow": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "usgs: within about this of the building the ground is grass, whatever the photographs show (defensible space, kept mown); the edge wanders a few metres",
+     "title": "Mow"
+    },
+    "clear": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "usgs: within this of the building, the aerial photographs (and the cover read from them) are replaced by a matching patch of the site from nearby, for a pin that lands on existing buildings, drives or a pool",
+     "title": "Clear"
+    },
+    "bare": {
+     "description": "usgs: outline (plan points, in order) of bare graded earth where nothing grows: a building pad, a yard; its edge wanders a little",
+     "items": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "format": "fraction",
+            "type": "string"
+           }
+          ]
+         },
+         {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "format": "fraction",
+            "type": "string"
+           }
+          ]
+         }
+        ],
+        "type": "array"
+       }
+      ]
+     },
+     "title": "Bare",
+     "type": "array"
+    },
+    "beds": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/SiteBeds"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "usgs: gravel garden beds round the building, where the garden plantings grow"
+    },
+    "relief": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "invented: height of the rolling ground",
+     "title": "Relief"
+    },
+    "wavelength": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "100",
+     "description": "invented: typical distance between rises",
+     "title": "Wavelength"
+    },
+    "fall": {
+     "default": 0.0,
+     "description": "invented: plan direction the ground falls toward, counter-clockwise from plan +X",
+     "title": "Fall",
+     "type": "number"
+    },
+    "grade": {
+     "default": 0.0,
+     "description": "invented: general slope, rise over run",
+     "title": "Grade",
+     "type": "number"
+    },
+    "hills": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "invented: height of the far hills",
+     "title": "Hills"
+    },
+    "seed": {
+     "default": 1,
+     "title": "Seed",
+     "type": "integer"
+    },
+    "ground": {
+     "description": "material id of the ground",
+     "title": "Ground",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pad",
+    "blend",
+    "extent",
+    "ground"
+   ],
+   "title": "SiteTerrain",
+   "type": "object"
+  },
   "SlabSpec": {
    "additionalProperties": false,
    "properties": {
@@ -1435,6 +4374,18 @@
      "title": "Returns",
      "type": "boolean"
     },
+    "glazed_returns": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/GlazedReturnSpec"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "fixed glass from an end column out to the arc, where the arc ends beyond the column"
+    },
     "segments_per_90": {
      "default": 24,
      "minimum": 4,
@@ -1561,6 +4512,182 @@
    "title": "StoneRing",
    "type": "object"
   },
+  "TextureRef": {
+   "additionalProperties": false,
+   "description": "A texture set (colour, normal, roughness): photographic, from Poly\nHaven, which publishes its assets CC0; or made here (architectworks.texgen)\nfor a surface no photo library has.",
+   "properties": {
+    "polyhaven": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9_]+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "asset id on polyhaven.com",
+     "title": "Polyhaven"
+    },
+    "generated": {
+     "anyOf": [
+      {
+       "enum": [
+        "big_sur_river_rock",
+        "big_sur_living_roof",
+        "hex_tile_charcoal"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "a set made by `aw assets` instead of downloaded",
+     "title": "Generated"
+    },
+    "tile": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "real-world width of one repeat; default: the asset's own",
+     "title": "Tile"
+    },
+    "resolution": {
+     "default": "2k",
+     "enum": [
+      "1k",
+      "2k",
+      "4k"
+     ],
+     "title": "Resolution",
+     "type": "string"
+    },
+    "tint": {
+     "default": 0.0,
+     "description": "how far to pull the texture's hue toward the material colour",
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Tint",
+     "type": "number"
+    },
+    "value": {
+     "default": 1.0,
+     "description": "brightness multiplier on the texture's colour",
+     "exclusiveMinimum": 0.0,
+     "maximum": 2.0,
+     "title": "Value",
+     "type": "number"
+    },
+    "grain": {
+     "anyOf": [
+      {
+       "enum": [
+        "u",
+        "v"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "wood: which way the grain runs in the photograph, across (u) or up (v) it; it is then laid along the length of every beam and board",
+     "title": "Grain"
+    },
+    "macro": {
+     "default": false,
+     "description": "add large-scale variation, for ground that would otherwise show its repeat",
+     "title": "Macro",
+     "type": "boolean"
+    },
+    "relief": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "depth of the surface relief, drawn from the set's displacement map as bump (e.g. rubble joints)",
+     "title": "Relief"
+    }
+   },
+   "title": "TextureRef",
+   "type": "object"
+  },
+  "TrellisSpec": {
+   "additionalProperties": false,
+   "description": "Redwood trellis outside the glazed sides: a pair of brackets along the\nrafter at every glazed column, slats across them parallel to each side.",
+   "properties": {
+    "bracket": {
+     "description": "beam type of each of the two brackets",
+     "title": "Bracket",
+     "type": "string"
+    },
+    "reach": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "description": "from the column's centre point to the outside of the bracket",
+     "title": "Reach"
+    },
+    "slat": {
+     "description": "beam type of the slats",
+     "title": "Slat",
+     "type": "string"
+    },
+    "spacing": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "format": "fraction",
+       "type": "string"
+      }
+     ],
+     "title": "Spacing"
+    },
+    "src": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "bracket",
+    "reach",
+    "slat",
+    "spacing",
+    "src"
+   ],
+   "title": "TrellisSpec",
+   "type": "object"
+  },
   "TypeRef": {
    "additionalProperties": false,
    "properties": {
@@ -1670,7 +4797,11 @@
    "items": {
     "discriminator": {
      "mapping": {
+      "deck": "#/$defs/Deck",
+      "flat_roof": "#/$defs/FlatRoof",
+      "flue": "#/$defs/Flue",
       "link": "#/$defs/Link",
+      "member": "#/$defs/Member",
       "radial_pavilion": "#/$defs/RadialPavilion",
       "round_mass": "#/$defs/RoundMass",
       "stone_ring": "#/$defs/StoneRing"
@@ -1689,6 +4820,18 @@
      },
      {
       "$ref": "#/$defs/Link"
+     },
+     {
+      "$ref": "#/$defs/FlatRoof"
+     },
+     {
+      "$ref": "#/$defs/Flue"
+     },
+     {
+      "$ref": "#/$defs/Member"
+     },
+     {
+      "$ref": "#/$defs/Deck"
      }
     ]
    },
@@ -1698,8 +4841,32 @@
   "floors": {
    "$ref": "#/$defs/Floors",
    "default": {
-    "gap_fill": "0\""
+    "gap_fill": "0\"",
+    "patches": [],
+    "steps": []
    }
+  },
+  "interior": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/Interior"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  },
+  "site": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/Site"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
   },
   "checks": {
    "$ref": "#/$defs/Checks",

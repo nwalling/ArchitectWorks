@@ -194,6 +194,9 @@ def textured(mat: bpy.types.Material, tex: dict, rgb: tuple[float, float, float]
     mapping = nodes.new("ShaderNodeMapping")
     k = 1.0 / tex["tile_m"]
     mapping.inputs["Scale"].default_value = (k, k, k)
+    turned = bool(tex.get("turned"))  # the photograph's grain runs up it: a quarter turn lays it along U
+    if turned:
+        mapping.inputs["Rotation"].default_value = (0.0, 0.0, math.pi / 2)
     links.new(tc.outputs["UV"], mapping.inputs["Vector"])
 
     def image(key: str, non_color: bool):
@@ -261,7 +264,19 @@ def textured(mat: bpy.types.Material, tex: dict, rgb: tuple[float, float, float]
     normal = None
     if nor is not None:
         nmap = nodes.new("ShaderNodeNormalMap")
-        links.new(nor.outputs["Color"], nmap.inputs["Color"])
+        if turned:
+            # the slopes turn with the picture: (x, y) becomes (y, -x)
+            sep, inv, comb = nodes.new("ShaderNodeSeparateColor"), nodes.new("ShaderNodeMath"), nodes.new("ShaderNodeCombineColor")
+            inv.operation = "SUBTRACT"
+            inv.inputs[0].default_value = 1.0
+            links.new(nor.outputs["Color"], sep.inputs["Color"])
+            links.new(sep.outputs["Red"], inv.inputs[1])
+            links.new(sep.outputs["Green"], comb.inputs["Red"])
+            links.new(inv.outputs["Value"], comb.inputs["Green"])
+            links.new(sep.outputs["Blue"], comb.inputs["Blue"])
+            links.new(comb.outputs["Color"], nmap.inputs["Color"])
+        else:
+            links.new(nor.outputs["Color"], nmap.inputs["Color"])
         normal = nmap.outputs["Normal"]
     disp = image("disp", True) if tex.get("relief_m") else None
     if disp is not None:
@@ -299,6 +314,9 @@ def make_materials(materials: dict, assets: dict | None = None) -> dict[str, bpy
             bsdf.inputs["Base Color"].default_value = (r, g, b, 1.0)
             bsdf.inputs["Roughness"].default_value = m.get("roughness", 0.15 if m["translucent"] else 0.7)
             bsdf.inputs["Metallic"].default_value = m.get("metallic", 0.0)
+            if m.get("glow"):
+                bsdf.inputs["Emission Color"].default_value = (r, g, b, 1.0)
+                bsdf.inputs["Emission Strength"].default_value = m["glow"]
             if clear:
                 # real glass: it refracts and reflects by Fresnel, instead of
                 # fading by opacity (which is what Unreal's translucent gets)
@@ -505,7 +523,7 @@ def render_preview(resolved: dict, out_dir: str, samples: int) -> str:
     scene = bpy.context.scene
     pts = []
     for p in resolved["placements"]:
-        if p["category"] == "Fixtures":
+        if p["category"] in ("Fixtures", "Furnishings"):
             continue
         m = p["matrix"]
         pts.append((m[0][3], m[1][3], m[2][3]))
@@ -710,9 +728,62 @@ def finish(scene, haze_rgb: list[float] | None, haze: float = 0.45, depth_m: flo
         return False
 
 
+def light_through_paper(resolved: dict) -> int:
+    """Paper lanterns let the lamp inside them out."""
+    paper = {c["name"] for c in resolved["components"] if (c.get("source") or {}).get("type") == "paper_lantern"}
+    n = 0
+    for p in resolved["placements"]:
+        ob = bpy.data.objects.get(p["id"]) if p["component"] in paper else None
+        if ob is not None:
+            ob.visible_shadow = False
+            n += 1
+    return n
+
+
+def clear_panes(resolved: dict) -> int:
+    """Lets daylight through the glass. Cycles bends every ray at a pane and
+    so, without caustics, the sun and most of the sky would stop there; as
+    window glass is thin and flat, shadow rays and bounced light go straight
+    through instead (tinted by it), while the eye still sees reflections.
+    Called once the exports are done: they read the plain material."""
+    n = 0
+    for name, m in resolved["materials"].items():
+        mat = bpy.data.materials.get(name)
+        if not m.get("transmission") or mat is None or mat.node_tree is None:
+            continue
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        bsdf, out = nodes.get("Principled BSDF"), nodes.get("Material Output")
+        if bsdf is None or out is None:
+            continue
+        path, either, see = nodes.new("ShaderNodeLightPath"), nodes.new("ShaderNodeMath"), nodes.new("ShaderNodeBsdfTransparent")
+        either.operation = "MAXIMUM"
+        links.new(path.outputs["Is Shadow Ray"], either.inputs[0])
+        links.new(path.outputs["Is Diffuse Ray"], either.inputs[1])
+        # each pane is two surfaces: the square root of the tint at each
+        see.inputs["Color"].default_value = (*(math.sqrt(srgb_to_linear(c)) for c in m["color"][:3]), 1.0)
+        mix = nodes.new("ShaderNodeMixShader")
+        links.new(either.outputs["Value"], mix.inputs[0])
+        links.new(bsdf.outputs[0], mix.inputs[1])
+        links.new(see.outputs[0], mix.inputs[2])
+        links.new(mix.outputs[0], out.inputs["Surface"])
+        n += 1
+    return n
+
+
 def interior_lights(resolved: dict) -> int:
-    """A warm ceiling light under each pavilion's dome: late afternoon,
+    """The lamps of the spec's interior, lit; without one, a warm ceiling light under each pavilion's dome: late afternoon,
     someone is home. 2900 K, a little below the ring."""
+    lamps = (resolved.get("interior") or {}).get("lamps") or []
+    for i, spec_lamp in enumerate(lamps):
+        lamp = bpy.data.lights.new(f"Lamp_{spec_lamp['room']}_{i}", "POINT")
+        lamp.energy = spec_lamp["watts"]
+        lamp.color = spec_lamp["color"]
+        lamp.shadow_soft_size = spec_lamp["radius_m"]
+        ob = bpy.data.objects.new(lamp.name, lamp)
+        ob.location = spec_lamp["at"]
+        bpy.context.scene.collection.objects.link(ob)
+    if lamps:
+        return len(lamps)
     comps = {c["name"] for c in resolved["components"] if "SkylightDome" in c["name"]}
     n = 0
     for p in resolved["placements"]:
@@ -858,6 +929,60 @@ def render_site_shots(resolved: dict, out_dir: str, samples: int) -> list[str]:
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
         out.append(os.path.relpath(path, out_dir))
+    scene.render.resolution_x, scene.render.resolution_y = 1800, 1050
+    return out
+
+
+def interior_cameras(resolved: dict) -> dict[str, dict]:
+    """name -> the spec's indoor view, with its camera in collection VIEWS."""
+    views = (resolved.get("interior") or {}).get("views") or []
+    if not views:
+        return {}
+    scene = bpy.context.scene
+    coll = bpy.data.collections.get("VIEWS")
+    if coll is None:
+        coll = bpy.data.collections.new("VIEWS")
+        scene.collection.children.link(coll)
+    out = {}
+    for v in views:
+        name = f"inside-{v['id']}"
+        cam = bpy.data.objects.get(name)
+        if cam is None:
+            cam = bpy.data.objects.new(name, bpy.data.cameras.new(name))
+            coll.objects.link(cam)
+        cam.data.lens = v["lens_mm"]
+        cam.data.clip_start, cam.data.clip_end = 0.03, 50_000.0
+        eye, target = Vector(v["eye"]), Vector(v["target"])
+        cam.location = eye
+        # upright, as an architectural photograph is: the camera level, the
+        # picture shifted up or down to its subject
+        flat = Vector((target.x - eye.x, target.y - eye.y, 0.0))
+        cam.rotation_euler = flat.to_track_quat("-Z", "Y").to_euler()
+        cam.data.shift_y = (target.z - eye.z) / flat.length * v["lens_mm"] / cam.data.sensor_width
+        cam["aw_exposure"] = v["exposure"]
+        out[name] = v
+    return out
+
+
+def render_interiors(resolved: dict, out_dir: str, samples: int) -> list[str]:
+    """The spec's indoor views, exposed for the rooms."""
+    scene = bpy.context.scene
+    views = interior_cameras(resolved)
+    if not views:
+        return []
+    scene.render.film_transparent = False
+    photoreal(scene, samples)
+    before = scene.view_settings.exposure
+    scene.render.resolution_x, scene.render.resolution_y = 1800, 1200
+    out = []
+    for name, v in views.items():
+        scene.camera = bpy.data.objects[name]
+        scene.view_settings.exposure = before + v["exposure"]
+        path = os.path.join(out_dir, "preview", name + ".png")
+        scene.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        out.append(os.path.relpath(path, out_dir))
+    scene.view_settings.exposure = before
     scene.render.resolution_x, scene.render.resolution_y = 1800, 1050
     return out
 
@@ -1061,12 +1186,15 @@ def main(argv: list[str]) -> int:
             views.append(((loc.x, loc.y), (tgt.x, tgt.y), half))
         report["site"] = landscape.build_site(resolved["site"], assets, mats, log, views=views, texture=textured)
         report["site"]["interior_lights"] = interior_lights(resolved)
+        light_through_paper(resolved)
+        report["site"]["clear_panes"] = clear_panes(resolved)
         sky = (assets or {}).get("sky") or {}
         # aerial perspective is in the ground's and sea's shaders when the sky
         # is photographed (landscape.add_haze); else by the compositor's mist
         shader_haze = bool((report["site"].get("sky") or {}).get("haze"))
         report["site"]["finish"] = finish(bpy.context.scene, None if shader_haze else (sky.get("sun") or {}).get("horizon_rgb"))
         place_site_cameras()
+        interior_cameras(resolved)
         photoreal(bpy.context.scene, args.samples)
         for ob in bpy.data.objects:
             if "handedness" in ob.name.lower():
@@ -1079,6 +1207,7 @@ def main(argv: list[str]) -> int:
         report["preview_png"] = os.path.relpath(render_preview(resolved, out_dir, args.samples), out_dir)
         if resolved.get("site"):
             report["site_shots"] = render_site_shots(resolved, out_dir, args.samples)
+            report["interior_shots"] = render_interiors(resolved, out_dir, args.samples)
         looking = [k for k in args.elevations.split(",") if k]
         if looking:
             report["elevations"] = render_elevations(resolved, out_dir, looking, args.samples)

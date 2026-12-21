@@ -21,9 +21,15 @@ class Mesh:
     verts: list[Vec3] = field(default_factory=list)
     faces: list[tuple[int, ...]] = field(default_factory=list)
     face_mat: list[int] = field(default_factory=list)
+    # the mesh's own UVs in metres, one list per face, where a projection
+    # (box_uvs, radial_uvs) would not do: wood whose grain follows each part
+    uv: list[list[Vec2]] | None = None
 
     # -- construction -------------------------------------------------------
     def add(self, other: "Mesh") -> "Mesh":
+        if self.uv is not None or other.uv is not None:
+            mine = self.uv if self.uv is not None else box_uvs(self)
+            self.uv = mine + (other.uv if other.uv is not None else box_uvs(other))
         base = len(self.verts)
         self.verts.extend(other.verts)
         self.faces.extend(tuple(i + base for i in f) for f in other.faces)
@@ -31,13 +37,14 @@ class Mesh:
         return self
 
     def flipped(self) -> "Mesh":
-        return Mesh(list(self.verts), [tuple(reversed(f)) for f in self.faces], list(self.face_mat))
+        uv = [list(reversed(f)) for f in self.uv] if self.uv is not None else None
+        return Mesh(list(self.verts), [tuple(reversed(f)) for f in self.faces], list(self.face_mat), uv)
 
     def oriented_outward(self) -> "Mesh":
         return self.flipped() if volume(self) < 0 else self
 
     def transformed(self, fn: Callable[[Vec3], Vec3]) -> "Mesh":
-        return Mesh([fn(v) for v in self.verts], list(self.faces), list(self.face_mat))
+        return Mesh([fn(v) for v in self.verts], list(self.faces), list(self.face_mat), self.uv)
 
     def to_json(self, ndigits: int = 6) -> dict:
         return {
@@ -142,6 +149,12 @@ def facing_down(limit: float = -0.5) -> Callable[[list[Vec3], Vec3], bool]:
     return lambda pts, n: n[2] < limit * math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
 
 
+def facing_up(limit: float = 0.5) -> Callable[[list[Vec3], Vec3], bool]:
+    """Faces whose outward normal points up more steeply than ``limit``: a
+    slab's top."""
+    return lambda pts, n: n[2] > limit * math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+
+
 def volume(mesh: Mesh) -> float:
     """Signed enclosed volume (divergence theorem, fan per face)."""
     total = 0.0
@@ -211,6 +224,38 @@ def box_uvs(mesh: Mesh, metres_per_tile: float = 1.0) -> list[list[Vec2]]:
             else:
                 uvs.append((x * s, z * s))
         out.append(uvs)
+    return out
+
+
+def along_uvs(mesh: Mesh) -> list[list[Vec2]]:
+    """Box projection in metres with U along the longest side of each
+    separate part, so that a wood's grain follows every board and beam."""
+    root = list(range(len(mesh.verts)))
+
+    def find(i: int) -> int:
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+
+    for f in mesh.faces:
+        a = find(f[0])
+        for i in f[1:]:
+            root[find(i)] = a
+    lo: dict[int, list[float]] = {}
+    hi: dict[int, list[float]] = {}
+    for i, v in enumerate(mesh.verts):
+        r = find(i)
+        lo[r] = [min(a, b) for a, b in zip(lo.get(r, v), v)]
+        hi[r] = [max(a, b) for a, b in zip(hi.get(r, v), v)]
+    long = {r: max(range(3), key=lambda k: hi[r][k] - lo[r][k]) for r in lo}
+    out: list[list[Vec2]] = []
+    for f in mesh.faces:
+        n = [abs(c) for c in face_normal(mesh, f)]
+        a, b = (k for k in range(3) if k != max(range(3), key=lambda k: n[k]))
+        if long[find(f[0])] == b:
+            a, b = b, a
+        out.append([(mesh.verts[i][a], mesh.verts[i][b]) for i in f])
     return out
 
 

@@ -5,6 +5,8 @@ are closed (the corridors and halls between pavilions), but only where a roof
 covers the gap, so an open court between rooms stays open ground; then every
 other level's footprints are cut away, so a sunken room keeps its own lower
 slab, and so are the decks, which run in to the glass over the slab's lip.
+``floors.patches`` add floor where no footprint reaches, and ``floors.steps``
+the steps between two levels. A slab type's ``lining`` is its floor finish.
 """
 
 from __future__ import annotations
@@ -12,12 +14,13 @@ from __future__ import annotations
 from collections import defaultdict
 
 import shapely
+from shapely.affinity import translate
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.ops import unary_union
 
 from architectworks.geom import mesh as g
 from architectworks.geom.xform import translation
-from architectworks.resolve.model import Model, Placement
+from architectworks.resolve.model import Footprint, Model, Placement, src_dict
 from architectworks.resolve.pavilion import camel
 from architectworks.spec.model import BuildingSpec
 from architectworks.units import to_metres
@@ -87,12 +90,91 @@ def slab_shapes(spec: BuildingSpec, footprints: list, covered: list | None = Non
     return out
 
 
+def _outline(model: Model, points) -> Polygon:
+    pts = []
+    for ref in points:
+        if isinstance(ref, str):
+            if ref not in model.points:
+                raise ValueError(f"floors: unknown point {ref!r}")
+            pts.append(model.points[ref])
+        else:
+            pts.append((to_metres(ref[0]), to_metres(ref[1])))
+    return Polygon(pts).buffer(0)
+
+
+def patch_floors(spec: BuildingSpec, model: Model) -> None:
+    """The spec's floor patches as footprints of their own, each less what a
+    slab or a deck already covers."""
+    for patch in spec.floors.patches:
+        laid = [p for _lv, _t, parts, _fps in slab_shapes(spec, model.footprints, model.covered, model.outdoor) for p in parts]
+        shape = _outline(model, patch.outline).difference(unary_union([*laid, *model.outdoor]))
+        parts = [p for p in (shape.geoms if isinstance(shape, MultiPolygon) else [shape]) if p.area > 0.005]
+        if not parts:
+            raise ValueError(f"floors.patches.{patch.id}: the floor already covers it")
+        # a hair over its edges, so that it joins the slab it meets
+        shape = unary_union([p.buffer(0.002, join_style="mitre") for p in parts])
+        hulls = [list(t.exterior.coords)[:-1] for p in parts for t in shapely.constrained_delaunay_triangles(p.simplify(0.01)).geoms]
+        hulls = [h if Polygon(h).exterior.is_ccw else h[::-1] for h in hulls]
+        model.footprints.append(Footprint(f"floors.{patch.id}", patch.level, patch.type, shape, hulls, src_dict(patch.src, type=patch.type)))
+
+
+EDGE_WIDTH = 0.1016  # m: a slab's turned-down edge, 4"
+
+
+def turn_down_edges(spec: BuildingSpec, model: Model, shapes: list) -> None:
+    """Where a slab ends over a lower floor, its edge turned down to that
+    floor: otherwise the ground under the house shows between the two."""
+
+    def top(level: str) -> float:
+        return to_metres(spec.levels[level].elev - spec.levels[spec.datum].elev)
+
+    for high, high_type, high_parts, _ in shapes:
+        for low, low_type, low_parts, _ in shapes:
+            if top(low) >= top(high):
+                continue
+            t, m = spec.types.components[high_type], spec.types.materials[spec.types.components[high_type].material]
+            under = top(high) - to_metres(t.thickness)
+            foot = top(low) - to_metres(spec.types.components[low_type].thickness)
+            lower = unary_union(low_parts)
+            # a hair more than the width, so that hairline gaps between the two do not count
+            strip = unary_union(high_parts).intersection(lower.buffer(EDGE_WIDTH + 0.004, join_style="mitre")).difference(lower.buffer(0.004, join_style="mitre")).simplify(0.002)
+            strips = [q for q in getattr(strip, "geoms", [strip]) if isinstance(q, Polygon) and q.area > EDGE_WIDTH * 0.05]
+            if not strips:
+                continue
+            mesh = g.merge(extrude(q, 0.0, under - foot) for q in strips)
+            hulls = [g.prism(c if Polygon(c).exterior.is_ccw else c[::-1], 0.0, under - foot) for q in strips for tri in shapely.constrained_delaunay_triangles(q.simplify(0.01)).geoms for c in [list(tri.exterior.coords)[:-1]]]
+            src = {"basis": "rule", "note": f"the edge of {high} turned down to {low}", "type": high_type}
+            name = model.unique(f"SM_{spec.building.code}_FloorEdge{camel(high)}{camel(low)}", "Ground", mesh, m.unreal, hulls if t.collision else [], not m.translucent, src)
+            model.place(Placement(f"floor_edge.{high}.{low}", name, "Ground", translation((0.0, 0.0, foot)), "floors", "rule", "low", src))
+
+
+def build_steps(spec: BuildingSpec, model: Model) -> None:
+    for step in spec.floors.steps:
+        t = spec.types.components[step.type]
+        m = spec.types.materials[t.material]
+        shape = _outline(model, step.outline)
+        x, y = shape.centroid.x, shape.centroid.y
+        shape = translate(shape, -x, -y)
+        up = to_metres(step.up)
+        mesh = extrude(shape, 0.0, up)
+        lining = spec.types.materials[t.lining].unreal if t.lining else None
+        if lining:
+            mesh = g.lined(mesh, g.facing_up())
+        hull = g.prism(list(shape.convex_hull.exterior.coords)[:-1], 0.0, up)
+        src = src_dict(step.src, type=step.type)
+        name = model.unique(f"SM_{spec.building.code}_Step{camel(step.id)}", "Ground", mesh, m.unreal, [hull] if t.collision else [], not m.translucent, src, lining=lining)
+        z_f = to_metres(spec.levels[step.level].elev - spec.levels[spec.datum].elev)
+        model.place(Placement(f"step.{step.id}", name, "Ground", translation((x, y, z_f)), "floors", step.src.basis, step.src.confidence, src))
+
+
 def build_floors(spec: BuildingSpec, model: Model) -> None:
     if not model.footprints:
         return
+    patch_floors(spec, model)
     prefix = f"SM_{spec.building.code}"
     gap = to_metres(spec.floors.gap_fill)
-    for level, slab_type, parts, fps in slab_shapes(spec, model.footprints, model.covered, model.outdoor):
+    shapes = slab_shapes(spec, model.footprints, model.covered, model.outdoor)
+    for level, slab_type, parts, fps in shapes:
         t = spec.types.components[slab_type]
         z_f = to_metres(spec.levels[level].elev - spec.levels[spec.datum].elev)
         thick = to_metres(t.thickness)
@@ -104,7 +186,10 @@ def build_floors(spec: BuildingSpec, model: Model) -> None:
                 if g.is_convex(hull, 1e-6):
                     hulls.append(hull)
         m = spec.types.materials[t.material]
-        name = model.unique(f"{prefix}_Slab{camel(level)}", "Ground", mesh, m.unreal, hulls if t.collision else [], not m.translucent, {"basis": "rule", "note": f"union of {len(fps)} footprints on {level}", "type": slab_type})
+        lining = spec.types.materials[t.lining].unreal if t.lining else None
+        if lining:
+            mesh = g.lined(mesh, g.facing_up())
+        name = model.unique(f"{prefix}_Slab{camel(level)}", "Ground", mesh, m.unreal, hulls if t.collision else [], not m.translucent, {"basis": "rule", "note": f"union of {len(fps)} footprints on {level}", "type": slab_type}, lining=lining)
         basis = "assumed" if gap > 0 or any(fp.source.get("basis") == "assumed" for fp in fps) else "rule"
         model.place(
             Placement(
@@ -119,3 +204,5 @@ def build_floors(spec: BuildingSpec, model: Model) -> None:
             )
         )
         model.derived.setdefault("floors", {})[level] = {"area_m2": round(sum(p.area for p in parts), 3), "parts": len(parts)}
+    turn_down_edges(spec, model, shapes)
+    build_steps(spec, model)

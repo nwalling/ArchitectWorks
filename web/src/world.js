@@ -231,6 +231,10 @@ export async function makeMaterials(f, defs, quality) {
       }
       mat.userData.macro = t.macro;
     }
+    if (m.glow) { // lampshades and bulbs: the renders' emission strength
+      mat.emissive = srgbColor(m.color);
+      mat.emissiveIntensity = m.glow;
+    }
     mat.userData.glass = glass;
     out[name] = mat;
   }));
@@ -422,7 +426,14 @@ export function roofMap(meshes, { cell = 0.25, blurM = 1.0, pad = 3 } = {}) {
   const tex = new THREE.DataTexture(px, nx, nz, THREE.RGBAFormat);
   tex.magFilter = tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
+  // how far under a roof a point is, 0 to 1, as the shader works it out
+  const under = (p) => {
+    const i = Math.floor((p.x - x0) / cell), j = Math.floor((p.z - z0) / cell);
+    if (i < 0 || j < 0 || i >= nx || j >= nz || top[j * nx + i] < 0) return 0;
+    return cover[j * nx + i] * THREE.MathUtils.smoothstep(top[j * nx + i] - p.y, 0.05, 0.45);
+  };
   return {
+    under,
     awRoof: { value: tex },
     awRoofBox: { value: new THREE.Vector4(x0, z0, 1 / (nx * cell), 1 / (nz * cell)) },
     awRoofY: { value: new THREE.Vector2(y0, span) },
@@ -431,9 +442,9 @@ export function roofMap(meshes, { cell = 0.25, blurM = 1.0, pad = 3 } = {}) {
 
 // Indoors, the sky's diffuse light falls to ``diffuse`` of what it is
 // outside, and its reflections to ``specular``.
-export function addIndoor(mat, uniforms, diffuse = 0.28, specular = 0.4) {
+export function addIndoor(mat, { awRoof, awRoofBox, awRoofY }, diffuse = 0.28, specular = 0.4) {
   patch(mat, 'aw-indoor', (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, { awRoof, awRoofBox, awRoofY });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vAwPos;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -457,6 +468,37 @@ export function addIndoor(mat, uniforms, diffuse = 0.28, specular = 0.4) {
           radiance *= mix(1.0, ${specular.toFixed(3)}, awIn);
         }`);
   });
+}
+
+// The lamps of the furnished rooms: a few point lights, always the ones
+// nearest the eye, since every light costs every pixel. They fade in and
+// out as they change places. ``watts`` is the renders' radiant power.
+export class Lamps {
+  constructor(scene, lamps, n) {
+    this.lamps = lamps.map((l) => ({ pos: fromBlender(...l.at), color: new THREE.Color(...l.color), power: l.watts / (4 * Math.PI) }));
+    this.slots = [];
+    for (let i = 0; i < Math.min(n, this.lamps.length); i++) {
+      const light = new THREE.PointLight(0xffffff, 0, 6.5, 2);
+      scene.add(light);
+      this.slots.push({ light, lamp: null, level: 0 });
+    }
+  }
+
+  update(eye, dt) {
+    const near = [...this.lamps].sort((a, b) => a.pos.distanceToSquared(eye) - b.pos.distanceToSquared(eye)).slice(0, this.slots.length);
+    const lit = new Set(this.slots.map((s) => s.lamp));
+    const waiting = near.filter((l) => !lit.has(l));
+    for (const s of this.slots) {
+      const keep = s.lamp && near.includes(s.lamp);
+      if (!keep && s.level < 0.02 && waiting.length) {
+        s.lamp = waiting.shift();
+        s.light.position.copy(s.lamp.pos);
+        s.light.color.copy(s.lamp.color);
+      }
+      s.level = THREE.MathUtils.damp(s.level, s.lamp && near.includes(s.lamp) ? 1 : 0, 6, dt);
+      s.light.intensity = s.lamp ? s.lamp.power * s.level : 0;
+    }
+  }
 }
 
 // ---- house ------------------------------------------------------------------------

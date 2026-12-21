@@ -79,11 +79,12 @@ class TextureRef(Strict):
     for a surface no photo library has."""
 
     polyhaven: str | None = Field(None, pattern=r"^[a-z0-9_]+$", description="asset id on polyhaven.com")
-    generated: Literal["big_sur_river_rock", "big_sur_living_roof"] | None = Field(None, description="a set made by `aw assets` instead of downloaded")
+    generated: Literal["big_sur_river_rock", "big_sur_living_roof", "hex_tile_charcoal"] | None = Field(None, description="a set made by `aw assets` instead of downloaded")
     tile: Length | None = Field(None, description="real-world width of one repeat; default: the asset's own")
     resolution: Literal["1k", "2k", "4k"] = "2k"
     tint: float = Field(0.0, ge=0.0, le=1.0, description="how far to pull the texture's hue toward the material colour")
     value: float = Field(1.0, gt=0.0, le=2.0, description="brightness multiplier on the texture's colour")
+    grain: Literal["u", "v"] | None = Field(None, description="wood: which way the grain runs in the photograph, across (u) or up (v) it; it is then laid along the length of every beam and board")
     macro: bool = Field(False, description="add large-scale variation, for ground that would otherwise show its repeat")
     relief: Length | None = Field(None, description="depth of the surface relief, drawn from the set's displacement map as bump (e.g. rubble joints)")
 
@@ -109,6 +110,7 @@ class Material(Strict):
     roughness: float | None = Field(None, ge=0.0, le=1.0, description="surface roughness where no texture gives it")
     transmission: float = Field(0.0, ge=0.0, le=1.0, description="1 for clear glass: light passes through and refracts, instead of fading by opacity")
     ior: float = Field(1.5, ge=1.0, le=3.0)
+    glow: float = Field(0.0, ge=0.0, description="light the surface gives off, in its own colour (Blender's emission strength): a lamp's shade or bulb")
 
 
 class Profile(Strict):
@@ -130,7 +132,7 @@ class ComponentType(Strict):
     section: tuple[Length, Length] | None = Field(None, description="width, depth")
     thickness: Length | None = None
     facing: Length | None = Field(None, description="walls: masonry facing outside the dimensioned face")
-    lining: str | None = Field(None, description="material of the inside face: a wall's room side (plaster), a roof's underside (the ceiling)")
+    lining: str | None = Field(None, description="material of the inside face: a wall's room side (plaster), a roof's underside (the ceiling), a slab's top (the floor finish)")
     rise: Length | None = None
     diameter: Length | None = Field(None, description="flues: pipe diameter")
     cap_diameter: Length | None = Field(None, description="flues: diameter of the ball cap")
@@ -602,8 +604,131 @@ class OpenItem(Strict):
     effect: str
 
 
+class FloorPatch(Strict):
+    """Floor where no element's footprint reaches: the resolver lays only
+    what no slab or deck already covers inside ``outline``."""
+
+    id: str = Field(pattern=r"^[a-z0-9_]+$")
+    level: str
+    type: str = Field(description="slab type")
+    outline: list[PointRef] = Field(min_length=3)
+    src: Source
+
+
+class FloorStep(Strict):
+    """A solid step standing on ``level``, ``up`` high at its top."""
+
+    id: str = Field(pattern=r"^[a-z0-9_]+$")
+    level: str
+    up: Length
+    type: str = Field(description="slab type: its material, and its lining as the tread")
+    outline: list[PointRef] = Field(min_length=3)
+    src: Source
+
+
 class Floors(Strict):
     gap_fill: Length = Field(Fraction(0), description="close gaps narrower than twice this between footprints on one level, where a flat roof covers them")
+    patches: list[FloorPatch] = []
+    steps: list[FloorStep] = []
+
+
+class InteriorPiece(Strict):
+    """A kind of furniture: one of the forms drawn in architectworks.geom.pieces,
+    to a size, each of its parts finished in a material."""
+
+    form: str
+    size: tuple[Length, Length, Length] | None = Field(None, description="width, depth, height; default: the form's usual size")
+    finish: dict[str, str] = Field(default_factory=dict, description="part of the form -> material id, over interior.finish")
+    bend: Length | None = Field(None, description="sofas, benches, bookcases, rugs: curved so that the back follows a wall of this radius; the piece's origin becomes the wall's centre")
+    drop: Length | None = Field(None, description="pendants: length of cord above the lamp")
+    bar: Length | None = Field(None, description="pendants: length of the rod the cord hangs from")
+    seats: int | None = Field(None, ge=1, le=8)
+    seed: int | None = None
+    shape: Literal["rect", "round", "pebble"] | None = Field(None, description="rugs")
+    note: str | None = None
+
+    def options(self, to_m) -> dict[str, Any]:
+        out: dict[str, Any] = {k: to_m(getattr(self, k)) for k in ("bend", "drop", "bar") if getattr(self, k) is not None}
+        out.update({k: getattr(self, k) for k in ("seats", "seed", "shape") if getattr(self, k) is not None})
+        return out
+
+
+class InteriorItem(Strict):
+    piece: str
+    id: str | None = Field(None, pattern=r"^[a-z0-9_]+$", description="only needed where something else stands on it")
+    at: tuple[Length, Length] = Field((Fraction(0), Fraction(0)), description="plan offset from the room's centre (from the middle of the piece it stands on)")
+    turn: Angle = Field(0.0, description="counter-clockwise; at 0 a piece faces plan +Y")
+    up: Length = Field(Fraction(0), description="height above the floor, or above what it stands on")
+    atop: str | None = Field(None, description="id of the item in this room it stands on")
+
+
+class InteriorPlant(Strict):
+    polyhaven: str | None = Field(None, pattern=r"^[a-z0-9_]+$")
+    native: NativePlant | None = None
+    at: tuple[Length, Length] = (Fraction(0), Fraction(0))
+    pot: str | None = Field(None, description="id of the pot in this room it grows in")
+    scale: float = Field(1.0, gt=0)
+    turn: Angle = 0.0
+    variant: int = Field(0, ge=0, description="which of the model's plants, counted from 0")
+
+    @model_validator(mode="after")
+    def _one_model(self):
+        if (self.polyhaven is None) == (self.native is None):
+            raise ValueError("a plant is either polyhaven: <id> or native: <id>")
+        return self
+
+    @property
+    def model(self) -> str:
+        return self.polyhaven or self.native
+
+
+class InteriorLamp(Strict):
+    """A lit lamp's light, as a small warm sphere."""
+
+    at: tuple[Length, Length] = (Fraction(0), Fraction(0))
+    lamp: str | None = Field(None, description="id of the lamp in this room it belongs to")
+    up: Length = Field(description="height above the floor, or above the foot of the lamp it is in")
+    watts: float = Field(gt=0, description="radiant power, as Blender counts it")
+    kelvin: float = Field(2700.0, ge=1500, le=8000)
+    radius: Length = Field(Fraction(2))
+
+
+class InteriorRoom(Strict):
+    id: str = Field(pattern=r"^[a-z0-9_]+$")
+    name: str
+    center: str = Field(description="control or named point the offsets are from")
+    level: str
+    items: list[InteriorItem] = []
+    plants: list[InteriorPlant] = []
+    lamps: list[InteriorLamp] = []
+    note: str | None = None
+
+
+class InteriorView(Strict):
+    """Where to stand indoors: a camera for the renders and a standpoint in
+    the web explorer."""
+
+    id: str = Field(pattern=r"^[a-z0-9-]+$")
+    label: str
+    room: str
+    eye: tuple[Length, Length]
+    height: Length = Field(Fraction(60), description="of the lens above the room's floor")
+    target: tuple[Length, Length]
+    target_height: Length = Fraction(40)
+    lens: float = Field(20.0, gt=5, lt=200, description="focal length on a 36 mm wide sensor")
+    exposure: float | None = Field(None, description="stops, over interior.exposure")
+
+
+class Interior(Strict):
+    """Furniture, lamps and indoor plants: a decorating scheme, not part of
+    the drawings unless ``src`` says so."""
+
+    finish: dict[str, str] = Field(default_factory=dict, description="part (wood, cloth, metal, ...) -> material id")
+    pieces: dict[str, InteriorPiece]
+    rooms: list[InteriorRoom]
+    views: list[InteriorView] = []
+    exposure: float = Field(0.0, description="stops, for the indoor renders")
+    src: Source
 
 
 class SiteLocation(Strict):
@@ -734,6 +859,7 @@ class BuildingSpec(Strict):
     types: Types
     elements: list[Element]
     floors: Floors = Floors()
+    interior: Interior | None = None
     site: Site | None = None
     checks: Checks = Checks()
     open_items: list[OpenItem] = []
@@ -868,12 +994,66 @@ class BuildingSpec(Strict):
             if self.site.terrain.beds and self.site.terrain.beds.ground not in mats:
                 errors.append(f"site.terrain.beds: unknown material {self.site.terrain.beds.ground!r}")
             src_ok(self.site.src, "site")
+        for kind, laid in (("patches", self.floors.patches), ("steps", self.floors.steps)):
+            for f in laid:
+                w = f"floors.{kind}.{f.id}"
+                level_ok(f.level, w)
+                type_ok(f.type, "slab", w)
+                src_ok(f.src, w)
+        if self.interior is not None:
+            errors += self._interior_errors(self.interior, mats)
+            src_ok(self.interior.src, "interior")
+            for room in self.interior.rooms:
+                level_ok(room.level, f"interior.rooms.{room.id}")
         for ch in self.checks.chains:
             if ch.sheet not in self.sheets:
                 errors.append(f"checks.chains: unknown sheet {ch.sheet!r}")
         if errors:
             raise ValueError("; ".join(errors))
         return self
+
+
+    def _interior_errors(self, interior: Interior, mats: dict[str, Material]) -> list[str]:
+        from architectworks.geom.pieces import PIECES
+
+        errors = []
+        for pid, piece in interior.pieces.items():
+            w = f"interior.pieces.{pid}"
+            if piece.form not in PIECES:
+                errors.append(f"{w}: unknown form {piece.form!r}")
+                continue
+            parts = PIECES[piece.form][1]
+            for part in piece.finish:
+                if part not in parts:
+                    errors.append(f"{w}: a {piece.form} has no part {part!r} (it has {', '.join(parts)})")
+            for part in parts:
+                mat = piece.finish.get(part, interior.finish.get(part))
+                if mat is None:
+                    errors.append(f"{w}: no material for its {part}")
+                elif mat not in mats:
+                    errors.append(f"{w}: unknown material {mat!r}")
+        rooms = [r.id for r in interior.rooms]
+        for dup in sorted({r for r in rooms if rooms.count(r) > 1}):
+            errors.append(f"interior.rooms: id {dup!r} used twice")
+        for room in interior.rooms:
+            w = f"interior.rooms.{room.id}"
+            seen: set[str] = set()
+            for item in room.items:
+                if item.piece not in interior.pieces:
+                    errors.append(f"{w}: unknown piece {item.piece!r}")
+                if item.atop is not None and item.atop not in seen:
+                    errors.append(f"{w}: {item.piece!r} stands on {item.atop!r}, which is not an item listed before it")
+                if item.id is not None:
+                    if item.id in seen:
+                        errors.append(f"{w}: item id {item.id!r} used twice")
+                    seen.add(item.id)
+            for ref in [p.pot for p in room.plants] + [lamp.lamp for lamp in room.lamps]:
+                if ref is not None and ref not in seen:
+                    errors.append(f"{w}: unknown item {ref!r}")
+        for view in interior.views:
+            if view.room not in rooms:
+                errors.append(f"interior.views.{view.id}: unknown room {view.room!r}")
+        return errors
 
 
 def json_schema() -> dict[str, Any]:

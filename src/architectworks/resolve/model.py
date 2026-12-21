@@ -12,7 +12,9 @@ from architectworks.geom.mesh import Mesh, bounds, box_uvs, is_closed, is_convex
 from architectworks.geom.xform import Matrix, rounded
 from architectworks.spec.model import Source
 
-CATEGORIES = ("Ground", "Structure", "Envelope", "Roof", "Fixtures")
+CATEGORIES = ("Ground", "Structure", "Envelope", "Roof", "Fixtures", "Furnishings")
+# not the building: left out of its size, and never cut to fit round it
+LOOSE = ("Fixtures", "Furnishings")
 
 
 def src_dict(src: Source | None, **extra: Any) -> dict[str, Any]:
@@ -34,14 +36,19 @@ class Component:
     source: dict[str, Any]
     uv: str = "box"  # box | cylinder | cone: see geom.mesh.radial_uvs
     lining: str | None = None  # Unreal material of the faces on slot 1 (the inside)
+    slots: list[str] | None = None  # furnishings: the Unreal material of every slot
 
     @property
     def material_slots(self) -> list[str]:
+        if self.slots is not None:
+            return list(self.slots)
         if self.lining is not None and 1 in (self.mesh.face_mat or []):
             return [self.material, self.lining]
         return [self.material]
 
     def uvs(self) -> list:
+        if self.mesh.uv is not None:
+            return self.mesh.uv
         return box_uvs(self.mesh) if self.uv == "box" else radial_uvs(self.mesh, self.uv)
 
     def to_json(self) -> dict[str, Any]:
@@ -150,7 +157,7 @@ class Model:
             if not is_convex(hull):
                 raise ValueError(f"{name}: collision piece {i} is not convex")
 
-    def shared(self, prefix: str, base: str, category: str, mesh: Mesh, material: str, collision: list[Mesh], nanite: bool, source: dict, uv: str = "box", lining: str | None = None) -> str:
+    def shared(self, prefix: str, base: str, category: str, mesh: Mesh, material: str, collision: list[Mesh], nanite: bool, source: dict, uv: str = "box", lining: str | None = None, slots: list[str] | None = None) -> str:
         """Register geometry that many placements may share. Identical
         geometry under the same base name reuses one component; different
         geometry gets the next variant letter (_A, _B, ...)."""
@@ -162,14 +169,14 @@ class Model:
         name = f"{prefix}_{base}_{variant_letters(len(variants))}"
         self._validate(name, mesh, collision)
         variants.append((name, fp))
-        self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv, lining)
+        self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv, lining, slots)
         return name
 
-    def unique(self, name: str, category: str, mesh: Mesh, material: str, collision: list[Mesh], nanite: bool, source: dict, uv: str = "box", lining: str | None = None) -> str:
+    def unique(self, name: str, category: str, mesh: Mesh, material: str, collision: list[Mesh], nanite: bool, source: dict, uv: str = "box", lining: str | None = None, slots: list[str] | None = None) -> str:
         if name in self.components:
             raise ValueError(f"component {name} defined twice")
         self._validate(name, mesh, collision)
-        self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv, lining)
+        self.components[name] = Component(name, category, mesh, material, collision, nanite, source, uv, lining, slots)
         return name
 
     def place(self, placement: Placement) -> None:

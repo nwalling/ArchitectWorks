@@ -32,7 +32,7 @@ import numpy as np
 from shapely.geometry import MultiPoint
 
 from architectworks.geom import mesh as g
-from architectworks.resolve.model import Model, Placement
+from architectworks.resolve.model import LOOSE, Model, Placement
 
 MIN_OVERLAP_M3 = 2e-6  # 2 cm3: below this, pieces only touch
 MIN_PIECE_M3 = 1e-7
@@ -151,7 +151,7 @@ def fit_pieces(model: Model, pavilions: dict[str, tuple[float, float]]) -> None:
     ``pavilions`` maps pavilion element ids to their centres."""
     pieces: list[_Piece] = []
     for p in model.placements:
-        if p.category in ("Ground", "Fixtures") or p.element == "aw":
+        if p.category in ("Ground", *LOOSE) or p.element == "aw":
             continue
         v, tris, slots = _world(model, p)
         if not tris:

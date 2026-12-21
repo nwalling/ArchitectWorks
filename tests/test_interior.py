@@ -1,0 +1,223 @@
+"""The decorated rooms: the drawn furniture, how the spec places it, the
+floor it stands on, and what the renders and the explorer are told."""
+
+import copy
+import math
+
+import numpy as np
+import pytest
+import yaml
+from pydantic import ValidationError
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
+
+from architectworks.geom import mesh as g
+from architectworks.geom import pieces
+from architectworks.resolve import resolve
+from architectworks.resolve.interior import blackbody, collision
+from architectworks.spec import load_spec
+from architectworks.spec.model import BuildingSpec
+from architectworks.units import to_metres
+from tests.conftest import ROOT
+
+HOUSE = ROOT / "projects" / "example-house" / "house.yaml"
+
+VARIANTS = [
+    ("sofa", (3.6, 0.92, 0.74), {"seats": 4, "bend": 3.2}),
+    ("bench", (2.2, 0.4, 0.44), {"bend": 2.2}),
+    ("bookcase", (3.0, 0.32, 0.82), {"bend": 3.2}),
+    ("rug", (2.0, 2.0, 0.014), {"shape": "round"}),
+    ("rug", (2.0, 1.6, 0.014), {"shape": "pebble"}),
+    ("rug", (3.0, 1.4, 0.014), {"bend": 2.2}),
+    ("pendant", (0.9, 0.9, 0.36), {"bar": 1.0, "drop": 1.0}),
+]
+
+
+@pytest.fixture(scope="module")
+def raw():
+    return yaml.safe_load(HOUSE.read_text())
+
+
+@pytest.fixture(scope="module")
+def spec():
+    return load_spec(HOUSE)
+
+
+@pytest.fixture(scope="module")
+def house(spec):
+    return resolve(spec)
+
+
+@pytest.mark.parametrize("form,size,options", [(f, None, {}) for f in pieces.PIECES] + VARIANTS)
+def test_every_piece_is_a_closed_solid_standing_on_the_floor(form, size, options):
+    mesh = pieces.make(form, size, **options)
+    _builder, roles, usual = pieces.PIECES[form]
+    assert g.is_closed(mesh)
+    assert g.volume(mesh) > 0
+    assert sorted(set(mesh.face_mat)) == list(range(len(roles)))  # every named part is there
+    assert mesh.uv is not None and [len(u) for u in mesh.uv] == [len(f) for f in mesh.faces]
+    lo, hi = g.bounds(mesh)
+    if form != "pendant":  # which hangs
+        assert lo[2] == pytest.approx(0.0, abs=2e-3)
+    assert hi[2] - lo[2] < 1.6 * max((size or usual)[2], 0.02) + options.get("drop", 0.6) * (form == "pendant") + 1.0 * (form == "grand_piano")
+
+
+@pytest.mark.parametrize("bend", [None, 2.2])
+def test_collision_solids_are_convex_and_cover_the_piece(bend):
+    mesh = pieces.make("bench", (2.2, 0.4, 0.44), **({"bend": bend} if bend else {}))
+    solids = collision(mesh, bend)
+    assert len(solids) > 1 if bend else len(solids) == 1
+    assert all(g.is_convex(s, 1e-6) and g.volume(s) > 0 for s in solids)
+    lo, hi = g.bounds(mesh)
+    los, his = zip(*(g.bounds(s) for s in solids))
+    assert np.allclose(np.min(los, 0), lo, atol=0.01) and np.allclose(np.max(his, 0), hi, atol=0.01)
+
+
+def test_grain_follows_each_board():
+    along_x = g.box(0, 2, 0, 0.1, 0, 0.05)
+    along_y = g.box(5, 5.1, 0, 3, 0, 0.05)
+    both = g.merge([along_x, along_y])
+    top = [(f, uv) for f, uv in zip(both.faces, g.along_uvs(both)) if g.facing_up()([both.verts[i] for i in f], g.face_normal(both, f))]
+    spans = sorted(max(u for u, _ in uv) - min(u for u, _ in uv) for _f, uv in top)
+    assert spans == pytest.approx([2.0, 3.0])  # U runs the length of both
+
+
+def test_lamp_colours():
+    warm, cool = blackbody(2700), blackbody(6500)
+    assert warm[0] == 1.0 and warm[0] > warm[1] > warm[2] > 0
+    assert min(cool) > 0.9
+
+
+def test_the_rooms_are_furnished_without_clashes(house):
+    checks = [c for c in house["checks"] if c["id"].startswith("interior.")]
+    assert {c["id"] for c in checks} == {f"interior.{r['id']}" for r in house["interior"]["rooms"]}
+    assert [c["message"] for c in checks if c["status"] != "pass"] == []
+
+
+def test_a_piece_in_the_wall_or_off_the_floor_is_reported(raw):
+    d = copy.deepcopy(raw)
+    room = d["interior"]["rooms"][0]
+    room["items"][0]["at"] = ["6 m", "0 m"]
+    bad = {c["id"]: c for c in resolve(BuildingSpec.model_validate(d))["checks"]}[f"interior.{room['id']}"]
+    assert bad["status"] == "conflict"
+    assert "runs" in bad["message"] or "off the floor" in bad["message"]
+
+
+def test_furniture_is_its_own_category_and_marked_as_a_scheme(house):
+    placed = [p for p in house["placements"] if p["category"] == "Furnishings"]
+    assert len(placed) > 60
+    assert all(p["element"].startswith("interior.") and p["basis"] == "assumed" for p in placed)
+    comps = {c["name"]: c for c in house["components"]}
+    used = {p["component"] for p in placed}
+    assert len(used) < len(placed) / 1.5  # one drawing, used many times
+    assert all(len(comps[n]["material_slots"]) >= 1 for n in used)
+
+
+def test_lamps_hang_and_stand_in_their_rooms(house):
+    rooms = {r["id"]: r for r in house["interior"]["rooms"]}
+    assert {lamp["room"] for lamp in house["interior"]["lamps"]} == set(rooms)
+    for lamp in house["interior"]["lamps"]:
+        cx, cy, z = rooms[lamp["room"]]["center"]
+        assert math.dist(lamp["at"][:2], (cx, cy)) < 3.6
+        assert 0.2 < lamp["at"][2] - z < 3.0
+        assert lamp["watts"] > 0 and max(lamp["color"]) == 1.0
+
+
+def test_views_stand_at_eye_height(house):
+    rooms = {r["id"]: r for r in house["interior"]["rooms"]}
+    assert {v["room"] for v in house["interior"]["views"]} == set(rooms)
+    for v in house["interior"]["views"]:
+        assert 1.2 < v["eye"][2] - rooms[v["room"]]["center"][2] < 1.8
+
+
+def test_potted_plants_stand_in_pots(spec, house):
+    potted = [e for e in house["site"]["roof_planting"] if e["roof"].startswith("interior_")]
+    assert len(potted) == sum(len(r.plants) for r in spec.interior.rooms)
+    pots = [np.array(p["matrix"])[:3, 3] for p in house["placements"] if p["category"] == "Furnishings"]
+    for e in potted:
+        x, y, z = e["points"][0][:3]
+        assert min(math.hypot(x - q[0], y - q[1]) for q in pots if z > q[2] - 1e-6) < 0.05
+
+
+@pytest.mark.parametrize(
+    "change,message",
+    [
+        (lambda i: i["pieces"]["sofa_arc"].update(form="hammock"), "unknown form 'hammock'"),
+        (lambda i: i["pieces"]["sofa_arc"].update(finish={"keyboard": "ash"}), "has no part 'keyboard'"),
+        (lambda i: i["finish"].update(wood="balsa"), "unknown material 'balsa'"),
+        (lambda i: i["finish"].pop("wood"), "no material for its wood"),
+        (lambda i: i["rooms"][0]["items"].insert(0, {"piece": "oranges", "atop": "table"}), "not an item listed before it"),
+        (lambda i: i["rooms"][0]["items"].append({"piece": "unicorn"}), "unknown piece 'unicorn'"),
+        (lambda i: i["rooms"][0]["lamps"].append({"lamp": "moon", "up": "1 m", "watts": 5}), "unknown item 'moon'"),
+        (lambda i: i["views"][0].update(room="attic"), "unknown room 'attic'"),
+        (lambda i: i["rooms"].append(copy.deepcopy(i["rooms"][0])), "used twice"),
+    ],
+)
+def test_mistakes_in_the_scheme_are_named(raw, change, message):
+    d = copy.deepcopy(raw)
+    change(d["interior"])
+    with pytest.raises(ValidationError, match=message):
+        BuildingSpec.model_validate(d)
+
+
+def test_a_house_without_a_scheme_stays_empty(raw):
+    d = copy.deepcopy(raw)
+    del d["interior"]
+    bare = resolve(BuildingSpec.model_validate(d))
+    assert "interior" not in bare
+    assert not [p for p in bare["placements"] if p["category"] == "Furnishings"]
+
+
+def test_floors_are_tiled_on_top_only(house):
+    comps = [c for c in house["components"] if "_Slab" in c["name"]]
+    assert comps
+    for c in comps:
+        assert "Tile" in "".join(c["material_slots"])
+        k = next(i for i, m in enumerate(c["material_slots"]) if "Tile" in m)
+        verts = c["mesh"]["verts"]
+        tops = {round(verts[i][2], 4) for f, s in zip(c["mesh"]["faces"], c["mesh"]["face_mat"]) if s == k for i in f}
+        assert tops == {0.0}
+
+
+def test_floor_patches_fill_only_what_was_open(spec, house):
+    """The links between the pavilions and the music room have a floor to
+    stand on, and no two slabs lie over each other."""
+    ids = {p.id for p in spec.floors.patches}
+    assert {"music", "link_center"} <= ids
+    d = spec.model_copy(deep=True)
+    d.floors.patches.append(d.floors.patches[0].model_copy(update={"id": "again"}))
+    with pytest.raises(ValueError, match="floors.patches.again: the floor already covers it"):
+        resolve(d)
+
+
+def test_steps_climb_evenly_from_the_music_room(spec, house):
+    """Three rises from its floor to the rooms either side of it, no two
+    differing by more than 2 cm, on treads you can stand on."""
+    music = to_metres(spec.levels["ff_music"].elev - spec.levels[spec.datum].elev)
+    comps = {c["name"]: c for c in house["components"]}
+    flights = {}
+    for p in house["placements"]:
+        if p["id"].startswith("step."):
+            b = comps[p["component"]]["bounds"]
+            flights.setdefault(p["id"].split(".")[1].rsplit("_", 1)[0], []).append((p["matrix"][2][3] + b["max"][2], b["max"][1] - b["min"][1]))
+    assert set(flights) == {"music", "dining"}
+    for steps in flights.values():
+        risers = np.diff(sorted([music, 0.0, *(top for top, _ in steps)]))
+        assert len(risers) == 3 and risers.min() > 0.12 and np.ptp(risers) < 0.02
+        (_, lower), (_, upper) = sorted(steps)
+        assert lower - upper > 0.25  # the lower one shows a tread beyond the upper
+
+
+def test_the_ground_stays_hidden_between_floor_levels(house):
+    """Where the upper floor ends over the sunken one, its edge is turned
+    down to it; and the ground's outline has no hole under the music room."""
+    comps = {c["name"]: c for c in house["components"]}
+    (edge,) = [p for p in house["placements"] if p["id"].startswith("floor_edge.")]
+    b = comps[edge["component"]]["bounds"]
+    assert edge["matrix"][2][3] + b["min"][2] < -0.508 and edge["matrix"][2][3] + b["max"][2] == pytest.approx(-0.1016, abs=1e-3)
+    outline = unary_union([Polygon(r) for r in house["site"]["outline"] if not Polygon(r).exterior.is_ccw])
+    holes = unary_union([Polygon(r) for r in house["site"]["outline"] if Polygon(r).exterior.is_ccw])
+    slab = comps["SM_EH_SlabFfMusic"]
+    v = np.array(slab["mesh"]["verts"])
+    floor = unary_union([Polygon(v[f][:, :2]).buffer(0) for f, k in zip(slab["mesh"]["faces"], slab["mesh"]["face_mat"]) if k == 1])
+    assert floor.difference(outline).area < 1e-6 and floor.intersection(holes).area < 1e-6

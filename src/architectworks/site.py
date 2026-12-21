@@ -40,7 +40,7 @@ def plan_direction(true_north_deg: float, azimuth_deg: float) -> tuple[float, fl
     return math.cos(a), math.sin(a)
 
 
-def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = None, outdoor: list | None = None, roof_planting: list | None = None) -> dict[str, Any] | None:
+def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = None, outdoor: list | None = None, roof_planting: list | None = None, floors: list | None = None, sunken: list | None = None) -> dict[str, Any] | None:
     site = spec.site
     if site is None:
         return None
@@ -57,8 +57,9 @@ def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = Non
     datum = spec.levels[spec.datum].elev
     az, el = sun_position(site.location.latitude, site.location.longitude, site.location.utc_offset, site.sun.date, site.sun.time)
     sx, sy = plan_direction(site.true_north, az)
-    # the building and its decks: planting keeps off both
-    outline = unary_union([fp.polygon for fp in footprints] + list(outdoor or [])).buffer(0.3).simplify(0.05)
+    # the building, its floors where they span between footprints, and its
+    # decks: the ground stays below them and planting keeps off
+    outline = unary_union([fp.polygon for fp in footprints] + list(floors or []) + list(outdoor or [])).buffer(0.3).simplify(0.05)
     # exteriors and holes alike: an enclosed courtyard is outside the building
     rings = [list(map(list, r.coords)) for g in getattr(outline, "geoms", [outline]) for r in (g.exterior, *g.interiors)]
     return {
@@ -88,7 +89,7 @@ def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = Non
             {"model": p.model, "source": "polyhaven" if p.polyhaven else "native", "count": p.count, "near_m": to_metres(p.near), "far_m": to_metres(p.far), "scale": list(p.scale), "spacing_m": to_metres(p.spacing), "controls": dict(p.controls), "cover": p.cover, "bearing": list(p.bearing) if p.bearing else None, "clear_views": p.clear_views, "garden": p.garden, "drift_m": to_metres(p.drift)}
             for p in site.planting
         ],
-        # plants on the living roofs, placed by the resolver: [x, y, z, rot, scale] each
+        # plants on the living roofs and in pots indoors, placed by the resolver: [x, y, z, rot, scale] each
         "roof_planting": list(roof_planting or []),
         "photos": [
             {
@@ -108,6 +109,8 @@ def resolve_site(spec: BuildingSpec, footprints: list, points: dict | None = Non
             for ph in site.photos
         ],
         "outline": rings,
+        # the floors below grade, which the ground must clear, not only pass under
+        "sunken": [list(map(list, r.coords)) for p in sunken or [] for r in (p.exterior, *p.interiors)],
         "sky": site.sky.model_dump() if site.sky else None,
         "source": site.src.model_dump(exclude_none=True),
     }

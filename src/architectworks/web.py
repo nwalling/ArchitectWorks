@@ -105,8 +105,14 @@ def bake_textures(name: str, tex: dict, color_srgb: list[float], dest: Path) -> 
     _, np = _cv()
     maps = tex["maps"]
     out = {}
+
+    def turn(img):
+        # wood photographed with its grain running up: a quarter turn lays it
+        # along U, as blendgen/build.py's textured() does
+        return np.ascontiguousarray(np.rot90(img, -1)) if tex.get("turned") else img
+
     if maps.get("diff"):
-        lin = srgb_to_linear(_read(maps["diff"], TEXTURE_PX))
+        lin = srgb_to_linear(turn(_read(maps["diff"], TEXTURE_PX)))
         if tex.get("tint", 0) > 0:
             lin = color_blend(lin, srgb_to_linear(color_srgb[:3]), tex["tint"])
         lin = lin * tex.get("value", 1.0)
@@ -115,7 +121,10 @@ def bake_textures(name: str, tex: dict, color_srgb: list[float], dest: Path) -> 
     for key, role, q in (("nor", "normal", 90), ("arm", "arm", 85), ("disp", "height", 90)):
         if maps.get(key) and (key != "disp" or tex.get("relief_m")):
             out[role] = f"textures/{name}_{role}.webp"
-            _write_webp(dest / out[role], _read(maps[key], TEXTURE_PX), q)
+            img = turn(_read(maps[key], TEXTURE_PX))
+            if key == "nor" and tex.get("turned"):
+                img = np.stack([img[..., 1], 1.0 - img[..., 0], img[..., 2]], -1)  # the slopes turn with it
+            _write_webp(dest / out[role], img, q)
     return {"maps": out, "tile_m": tex["tile_m"], "relief_m": tex.get("relief_m"), "macro": bool(tex.get("macro")), "asset": tex.get("asset")}
 
 
@@ -341,8 +350,9 @@ OUTSIDE = {"site-southwest": "South-west", "site-northwest": "North-west approac
 
 
 def viewpoints(spec, resolved: dict, cameras: dict) -> list[dict]:
-    """The site cameras the renders use, then a standpoint in each named
-    room: the middle of its parts in plan, eye height above its floor."""
+    """The site cameras the renders use, then the spec's indoor views; if it
+    has none, a standpoint in each named room: the middle of its parts in
+    plan, eye height above its floor."""
     _, np = _cv()
     photos = {ph["name"]: ph for ph in (resolved.get("site") or {}).get("photos") or []}
     views = []
@@ -356,6 +366,9 @@ def viewpoints(spec, resolved: dict, cameras: dict) -> list[dict]:
             if ph.get("path"):
                 view["photo"] = f"photos/{k}.jpg"
         views.append(view)
+    indoors = (resolved.get("interior") or {}).get("views") or []
+    if indoors:
+        return views + [{"id": v["id"], "label": v["label"], "position": v["eye"], "target": v["target"], "inside": True} for v in indoors]
     verts = {c["name"]: np.asarray(c["mesh"]["verts"], float) for c in resolved["components"]}
     parts = defaultdict(list)
     for p in resolved["placements"]:
@@ -411,7 +424,7 @@ def haze_per_m(site: dict | None) -> float:
     return 3.912 / (km * 1000.0) if km else HAZE_PER_M
 
 
-def caption(site: dict | None, sky: dict | None, plants: dict) -> tuple[str, list[str]]:
+def caption(site: dict | None, sky: dict | None, plants: dict, interior: dict | None = None) -> tuple[str, list[str]]:
     """A line under the title, and what is drawn and what is not."""
     truth = ["The house is modelled from the drawings. Long-press (or click and hold) any part to see the sheet it came from; parts marked assumed are not on the drawings."]
     if not site:
@@ -434,7 +447,11 @@ def caption(site: dict | None, sky: dict | None, plants: dict) -> tuple[str, lis
         truth.append(f"The sky is a photograph, turned so that its sun stands where the real sun would{' at ' + when if when else ''}; the shadows are cast by that sun.")
     if any(m.get("impostor") for m in plants.values()):
         truth.append("Past a few metres, plants are cut-out cards (impostors), and up close they are lighter versions of the models in the Blender renders, to keep the browser quick.")
-    truth.append("The rooms are empty: the drawings show no furniture. The glass doors let you walk through, as if open.")
+    if interior:
+        truth.append("The furniture, the lamps, the tiled floor and what each room is for are a decorating scheme, not the architect's: no sheet shows them, and the floor plan that would (with its kitchen, bathrooms and stair) is missing.")
+    else:
+        truth.append("The rooms are empty: the drawings show no furniture.")
+    truth.append("The glass doors let you walk through, as if open.")
     return " · ".join(parts), truth
 
 
@@ -488,6 +505,8 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
         if name == "M_AW_Marker":
             continue
         entry = {k: m.get(k) for k in ("metallic", "roughness", "transmission", "ior", "translucent")}
+        if m.get("glow"):
+            entry["glow"] = m["glow"]
         entry["color"] = m["color"]  # sRGB, with opacity
         if name in tex_for:
             entry["texture"] = bake_textures(name, tex_for[name], m["color"], web)
@@ -504,7 +523,7 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
     plants = {}
     site = resolved.get("site")
     if site and assets and assets.get("models"):
-        plants = plant_files(site["planting"], assets["models"], web, cache, log)
+        plants = plant_files([*site["planting"], *site.get("roof_planting", [])], assets["models"], web, cache, log)
     if photo_files(site, web):
         log(f"  web: {len(site['photos'])} site photograph(s), to lay over their viewpoints")
         for meta in plants.values():
@@ -532,10 +551,11 @@ def write_web(spec, resolved: dict, assets: dict | None, web: Path, cache: Path,
         "site": {k: (site or {}).get(k) for k in ("location", "true_north_deg", "north", "grade_m", "source")},
         "viewpoints": viewpoints(spec, resolved, bw.get("cameras", {})),
         "ground": ground,
+        "interior": {k: resolved["interior"][k] for k in ("lamps",)} | {"exposure": spec.interior.exposure} if resolved.get("interior") else None,
         "credits": "Textures, plant models and sky from Poly Haven (polyhaven.com), CC0."
         + (" Ground and sea: USGS 3DEP elevation and NAIP aerial photographs (The National Map), public domain." if ground else ""),
     }
-    scene["caption"], scene["truth"] = caption(site, sky, plants)
+    scene["caption"], scene["truth"] = caption(site, sky, plants, resolved.get("interior"))
     # what the explorer fetches before its first frame, for its progress bar
     lazy = {m["glb"] for m in plants.values() if m.get("kind") == "tree"}
     scene["files"] = {

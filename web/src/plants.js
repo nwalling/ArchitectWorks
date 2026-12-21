@@ -5,7 +5,7 @@
 // Shrubs and rocks are meshes out to a distance and then not drawn.
 
 import * as THREE from 'three';
-import { fromBlender, patch } from './world.js';
+import { addIndoor, fromBlender, patch } from './world.js';
 
 const FIELDS = 6; // x, y, z, turn, scale, variant
 
@@ -199,9 +199,26 @@ export class Plants {
         return im;
       }));
       m.loaded = true;
+      if (this.roof) this._shade(m);
       this.last = null; // place them on the next update
     })();
     return m.loading;
+  }
+
+  // potted plants stand under the house's roofs: give the models that do
+  // the same dimmed sky light as the rooms (see addIndoor)
+  shadeUnder(roof) {
+    this.roof = roof;
+    for (const m of Object.values(this.models)) if (m.loaded) this._shade(m);
+  }
+
+  _shade(m) {
+    if (!m.recs.some((r) => this.roof.under(r.pos) > 0.5)) return;
+    for (const mat of new Set(m.variants.flat().map((im) => im.material))) {
+      if (mat.userData.awIndoor) continue;
+      mat.userData.awIndoor = true;
+      addIndoor(mat, this.roof);
+    }
   }
 
   // which instances are drawn how, for a camera at ``eye``

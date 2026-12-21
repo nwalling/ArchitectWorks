@@ -182,7 +182,9 @@ def test_terrain_pad_and_planting_bands(house, landscape):
     # but not until 0.3 m inside the footprints (the outline is 0.3 m out)
     under = d < -T.UNDER
     assert under.sum() > 100 and Z[under].max() < -0.61
-    assert np.allclose(Z[(d > -T.UNDER + 0.05) & (d < 0.2)], site["grade_m"])
+    away = landscape._seg_distance(X, Y, site["sunken"]) > 0.15
+    assert np.allclose(Z[(d > -T.UNDER + 0.05) & (d < 0.2) & away], site["grade_m"])
+    assert np.allclose(Z[(d > -0.3) & (d < 0.2)], site["grade_m"])  # never outside the walls
     # and the grid is fine enough there that the slope between stays inside
     xs, _ = T.grid()
     assert np.diff(xs[np.abs(xs - T.cx) < T.R0]).max() <= T.UNDER - 0.3 + 1e-9
@@ -195,6 +197,41 @@ def test_terrain_pad_and_planting_bands(house, landscape):
     assert len(pts) == 12 and d.min() >= 10.0 and d.max() <= 60.0
     gaps = np.hypot(*(pts[:, None, :] - pts[None, :, :]).transpose(2, 0, 1)) + np.eye(len(pts)) * 1e9
     assert gaps.min() >= 12.0
+
+
+def test_no_ground_shows_in_the_sunken_room(house, landscape):
+    """Wherever you can see the music room's floor, or stand against its
+    walls, every corner of the ground's grid cell there is below the slab."""
+    from shapely.geometry import MultiPoint, Polygon, box
+    from shapely.ops import unary_union
+
+    T = landscape.Terrain(invented(house["site"]))
+    room = unary_union([Polygon(r) for r in house["site"]["sunken"]])
+    comps = {c["name"]: c for c in house["components"]}
+    walls = []
+    for p in house["placements"]:
+        if p["category"] in ("Structure", "Envelope"):
+            M, mesh = np.array(p["matrix"]), comps[p["component"]]["mesh"]
+            v = np.array(mesh["verts"]) @ M[:3, :3].T + M[:3, 3]
+            if v[:, 2].min() < -0.4 and MultiPoint(v[:, :2]).convex_hull.intersects(room):  # standing on that floor
+                walls.append(unary_union([q for q in (Polygon(v[f][:, :2]) for f in mesh["faces"]) if q.is_valid and q.area > 1e-6]))
+    assert len(walls) > 2
+    clear = room.difference(unary_union(walls)).buffer(-0.02)
+    xs, ys = T.grid()
+    x0, y0, x1, y1 = clear.bounds
+    xs, ys = xs[(xs > x0 - 0.3) & (xs < x1 + 0.3)], ys[(ys > y0 - 0.3) & (ys < y1 + 0.3)]
+    X, Y = np.meshgrid(xs, ys, indexing="ij")
+    Z = T.height(X.ravel(), Y.ravel()).reshape(X.shape)
+    slab = sunken_slab_bottom(house)
+    bad = [(round(float(xs[i]), 2), round(float(ys[j]), 2)) for i in range(len(xs) - 1) for j in range(len(ys) - 1) if Z[i : i + 2, j : j + 2].max() > slab and clear.intersects(box(xs[i], ys[j], xs[i + 1], ys[j + 1]))]
+    assert bad == []
+
+
+def sunken_slab_bottom(house):
+    """The underside of the sunken slab."""
+    (p,) = [p for p in house["placements"] if p["id"] == "slab.ff_music"]
+    c = next(c for c in house["components"] if c["name"] == p["component"])
+    return p["matrix"][2][3] + c["bounds"]["min"][2]
 
 
 def test_camera_foregrounds_stay_clear(house, landscape):

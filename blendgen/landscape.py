@@ -85,11 +85,30 @@ class Terrain:
         z = s["grade_m"] + w * (base + noise + hills)
         # under the floors (and the sunken music room) the ground drops away;
         # the outline is 0.3 m outside the footprints, so the drop starts
-        # 0.3 m inside them and the slope down stays hidden under the floors
-        return np.where(d < -self.UNDER, s["grade_m"] - 0.75, z)
+        # 0.3 m inside them (nearer the edge at a sunken floor: see under())
+        # and the slope down stays hidden under the floors
+        return np.where(self.under(X, Y, d), s["grade_m"] - 0.75, z)
 
     UNDER = 0.6  # m inside the outline where the ground drops
     FINE = 0.2  # m grid spacing round the building
+    # at a floor below grade the ground would show inside, not under it: there
+    # it drops within the thickness of the wall, on a grid twice as fine
+    UNDER_SUNKEN = 0.4
+
+    def under(self, X, Y, d):
+        """Points where the ground is lowered to pass under the floors."""
+        low = d < -self.UNDER
+        if self.site.get("sunken"):
+            low |= (d < -self.UNDER_SUNKEN) & (_seg_distance(X, Y, self.site["sunken"]) < 0.1)
+        return low
+
+    def _finer(self, axis, centre: float, k: int):
+        """The grid lines, halfway ones added across the sunken floors."""
+        if not self.site.get("sunken"):
+            return axis
+        ring = np.concatenate([np.asarray(r, float) for r in self.site["sunken"]])[:, k] - centre
+        half = (axis[:-1] + axis[1:]) / 2.0
+        return np.sort(np.concatenate([axis, half[(half > ring.min() - 0.4) & (half < ring.max() + 0.4)]]))
 
     def grid(self):
         """Grid lines: FINE round the building so the drop under it stays
@@ -100,7 +119,7 @@ class Terrain:
         mid = np.arange(np.ceil(F), E + 1e-6, 1.0)
         far = np.geomspace(E + 8.0, 6 * E, 28)
         axis = np.concatenate([-far[::-1], -mid[::-1], fine, mid, far])
-        return self.cx + axis, self.cy + axis
+        return self.cx + self._finer(axis, self.cx, 0), self.cy + self._finer(axis, self.cy, 1)
 
 
 class RealTerrain(Terrain):
@@ -171,7 +190,7 @@ class RealTerrain(Terrain):
             d = _seg_distance(X, Y, s["outline"])
         w = _smoothstep(t["pad_m"], t["pad_m"] + t["blend_m"], d)
         z = s["grade_m"] + w * (self.survey(X, Y) - s["grade_m"])
-        return np.where(d < -self.UNDER, s["grade_m"] - 0.75, z)
+        return np.where(self.under(X, Y, d), s["grade_m"] - 0.75, z)
 
     def grid(self):
         """FINE round the building, 1 m out to 120 m, 4 m to the edge of the
@@ -183,7 +202,7 @@ class RealTerrain(Terrain):
         outer = np.arange(124.0, E + 1e-6, 4.0)
         far = np.geomspace(E + 12.0, 10 * E, 30)
         axis = np.concatenate([-far[::-1], -outer[::-1], -mid[::-1], fine, mid, outer, far])
-        return self.cx + axis, self.cy + axis
+        return self.cx + self._finer(axis, self.cx, 0), self.cy + self._finer(axis, self.cy, 1)
 
     def cover(self, X, Y):
         return self.G.cover(X, Y)
@@ -830,8 +849,9 @@ def plant(T: Terrain, coll, sources_parent, model_blend: str, spec: dict, seed: 
 
 
 def plant_at(coll, sources_parent, model_blend: str, entry: dict, seed: int, log) -> int:
-    """Plants whose places the resolver worked out (the living roofs):
-    ``entry["points"]`` is [x, y, z, rotation, scale] each."""
+    """Plants whose places the resolver worked out (on the living roofs, and
+    in pots indoors): ``entry["points"]`` is [x, y, z, rotation, scale] each;
+    ``entry["variant"]``, if given, says which of the model's plants."""
     mid = entry["model"]
     source = plant_source(sources_parent, model_blend, {"model": mid}, log)
     if source is None or not entry["points"]:
@@ -843,7 +863,7 @@ def plant_at(coll, sources_parent, model_blend: str, entry: dict, seed: int, log
     for nm, typ, vals in (
         ("aw_rot", "FLOAT", pts[:, 3]),
         ("aw_scale", "FLOAT", pts[:, 4]),
-        ("aw_variant", "INT", rng.integers(0, max(1, len(source.objects)), len(pts))),
+        ("aw_variant", "INT", np.full(len(pts), entry["variant"] % max(1, len(source.objects))) if entry.get("variant") is not None else rng.integers(0, max(1, len(source.objects)), len(pts))),
     ):
         a = me.attributes.new(nm, typ, "POINT")
         a.data.foreach_set("value", vals.tolist())
@@ -984,7 +1004,7 @@ def build_site(site: dict, assets: dict | None, materials: dict, log, views=None
         counts[p["model"]] = was + n if isinstance(was, int) else n
     for k, e in enumerate(site.get("roof_planting", [])):
         blend = models.get(e["model"])
-        key = f"{e['model']} (roofs)"
+        key = f"{e['model']} ({'indoors' if e['roof'].startswith('interior_') else 'roofs'})"
         if not blend:
             counts[key] = "not fetched"
             continue
