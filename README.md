@@ -244,7 +244,7 @@ The owner's direction, once there were renders to argue with: the stone is river
 | --- | --- |
 | ![Dudleyas, stonecrop and buckwheat in drifts in front of the glazed pavilions](docs/site/bigsur-garden.jpg) | ![Cream plaster on the curved stone wall, redwood rafters and boards overhead, a river-rock pier](docs/site/inside-south-pavilion.jpg) |
 
-The garden view is a site camera like the others (`site-garden`; *In the garden* in the web explorer). The inside view is lit only by the sky through the glass, since nobody has drawn the lamps yet, and the plaster is a good deal creamier with the lights on.
+The garden view is a site camera like the others (`site-garden`; *In the garden* in the web explorer). The inside view was taken before the rooms had [furniture or lamps](#decorating-the-rooms), and is lit only by the sky through the glass.
 
 ### The owner's punch list
 
@@ -279,6 +279,47 @@ The sixth round arrived as a screenshot with three numbered complaints about one
 | The bedroom corner | A living-room roof edge |
 | --- | --- |
 | ![The south bedroom's last column: the barge carries the glass roof's hip down to the eave, glass fills the slot to the stone wall, and the deck runs out to the wall's end](docs/site/barge-corner.jpg) | ![A redwood barge capping the living room cone's cut edge, over vertical redwood boards and down onto the planted flat roof](docs/site/barge-living.jpg) |
+
+### Decorating the rooms
+
+The seventh round was a photograph of somebody else's dining room, with instructions to do that. The photograph shows a redwood room among redwoods: dark hexagonal tile, a pale wood table, chairs with a hole cut in the back, a white lamp like a stack of saucers, and, past a low redwood wall, a grey sofa, rust leather chairs and a blue rug. All of it is now in the house, which had until then been furnished in the style of a very expensive car park.
+
+The furniture is written in the spec's `interior` section and drawn by [`geom/pieces.py`](src/architectworks/geom/pieces.py). There are 25 forms, from a bed to a grand piano, each built from its own size in feet and inches, so a sofa can be asked to bend to the radius of a stone wall and will do it without complaint.
+
+```yaml
+interior:
+  finish: {wood: ash, leather: leather_rust, cloth: wool_grey, ...}      # what each part is made of, unless a piece says otherwise
+  pieces:
+    sofa_arc: {form: sofa, size: [10'-0", 2'-10", 2'-4"], seats: 4, bend: 11'-1"}
+  rooms:
+    - id: living
+      items: [{piece: sofa_arc, turn: 296}, {piece: books_flat, atop: low}, ...]
+      lamps: [{lamp: lantern, up: 3'-3", watts: 14}]
+```
+
+| Room | What is in it |
+| --- | --- |
+| Dining, the centre pavilion | Ash table for six, the chairs with the hand-hold, the layered white pendant, oranges, a young fir in a terracotta pot |
+| Living room, round the hearth | Grey sofa bent to the stone arc, blue rug cut to match, two rust leather chairs, a paper lantern, and the reference photograph's redwood half-wall and log post along the edge of the drop to the music room |
+| Study, the south-east pavilion | A desk facing the ocean, which is no way to get any work done, a curved bookcase, two more leather chairs |
+| South bedroom and west bedroom | Beds against the curved plaster, a bench, lamps you can reach |
+| Music room | A baby grand, on the grounds that the drawings say music room |
+
+**The resolver checks the furniture as it checks the beams.** Each piece is a solid, tested against the walls, columns, roofs, steps and every other piece in the room, and it has to stand on a floor. `resolve` names anything that doesn't, to a tenth of a litre. This caught a lantern standing in the middle of a flight of steps, where it would have been discovered by someone carrying a tray.
+
+**The rooms had some building work done first.** No sheet shows the floors of the glazed links, so `floors.patches` carries the slab out to the glass that encloses them. The music room's floor is 1'-8" below the rest of the house, as drawn, with no drawn way of getting down to it. There are now three easy rises down from the dining room (`floors.steps`). There were briefly three from the living room as well, until somebody tried to walk down them in the explorer and met the edge of the dining room's roof, which passes 4'-7" above that spot and does not give way. The half-wall now runs across the drop there, and a test measures the headroom over every step. The upper slab's edge is turned down to the lower one, because otherwise the hillside looked in through the gap. Slabs take a `lining` too, which is how the tile gets onto the top of them. The tile is made here like the river rock (`hex_tile_charcoal`). Wood grain now runs along every beam and board instead of wherever it happened to be pointing.
+
+**What is a guess.** All of it. The furniture, the lamps, the tile, the steps and what each room is for are a decorating scheme, and the spec marks every one `assumed`. The floor plan sheet is missing from the set, and it is the one that would show the kitchen, the bathrooms and the tower's stair, so none of those is modelled. A house with a grand piano and no sink is not a design statement. It is a missing sheet.
+
+| Dining | Living room |
+| --- | --- |
+| ![A pale ash table and six chairs with cut-out backs under a layered white pendant, dark hexagonal tile, redwood beams and glass](docs/site/inside-dining.jpg) | ![A grey sofa curved along a cream plaster wall, rust leather chair, paper lantern, blue rug, redwood rafters](docs/site/inside-living.jpg) |
+
+| Study | South bedroom |
+| --- | --- |
+| ![Two rust leather chairs and a desk in a glazed pavilion with the ocean beyond](docs/site/inside-study.jpg) | ![A bed with a rust throw against a curved plaster wall, sun through the glass roof](docs/site/inside-bedroom.jpg) |
+
+The spec's `views` become cameras named `inside-*` in the `VIEWS` collection, `--preview` renders them (`preview/inside-*.png`) exposed for the room instead of the hillside, and the web explorer offers the same rooms as viewpoints. There, your eyes take a second to adjust when you walk in, the lamps nearest you are lit, and the furniture is solid.
 
 ## Phase 0 status
 
@@ -394,7 +435,7 @@ The drawings mostly agree with themselves. Five dimension chains on the foundati
 ## Known limits
 
 - The roofs between pavilions, the music room's flat roof, the stair tower roof and the living room roof east of the hearth are not modelled. The floor plan and detail D-2 would settle most of them.
-- Interior walls and the remaining connections between pavilions are not read. The slab between pavilions is inferred by closing gaps under 10 feet.
+- Interior walls and the remaining connections between pavilions are not read. No kitchen, bathroom or stair is modelled: the floor plan sheet is missing. The slab between pavilions is inferred by closing gaps under 10 feet.
 - The small pavilions' ring radius is assumed (1'-6"), so their roof pitches come out steep and are reported as conflicts.
 - The two round cores may be fireplace flues that rise above the roof. They are modelled to the top of masonry.
 - Not modelled: column notches, gutters and footings.
