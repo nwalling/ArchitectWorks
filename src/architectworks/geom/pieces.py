@@ -77,6 +77,68 @@ def mirrored(mesh: Mesh) -> Mesh:
     return mesh.transformed(lambda p: (-p[0], p[1], p[2])).flipped()
 
 
+def leaned(mesh: Mesh, deg: float) -> Mesh:
+    """A cushion or pillow that lies flat, stood up behind a sitter: its
+    face toward +Y, and its top ``deg`` further back than its foot."""
+    return turn(mesh, deg - 90.0, "x")
+
+
+def _facing(mesh: Mesh, axis: int, sign: int) -> tuple[np.ndarray, np.ndarray]:
+    """The side of a mesh that looks up (``sign`` 1) or down ``axis``: its
+    triangles, and their corners thinned to the outermost in each 8 mm."""
+    v = np.array(mesh.verts)
+    tri = v[np.array([(f[0], f[i], f[i + 1]) for f in mesh.faces for i in range(1, len(f) - 1)])]
+    i, j = (axis + 1) % 3, (axis + 2) % 3
+    e1, e2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    tri = tri[sign * (e1[:, i] * e2[:, j] - e1[:, j] * e2[:, i]) > 1e-10]
+    pts = tri.reshape(-1, 3)
+    pts = pts[np.argsort(-sign * pts[:, axis], kind="stable")]
+    _, first = np.unique(np.round(pts[:, (i, j)] / 0.008).astype(int), axis=0, return_index=True)
+    return tri, pts[first]
+
+
+def _reach(points: np.ndarray, tri: np.ndarray, axis: int, sign: int) -> np.ndarray:
+    """Where the line through each point along ``axis`` meets the triangles:
+    the crossing furthest toward ``sign``; NaN where it misses."""
+    i, j = (axis + 1) % 3, (axis + 2) % 3
+    e1, e2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    area = e1[:, i] * e2[:, j] - e1[:, j] * e2[:, i]
+    dx, dy = points[:, None, i] - tri[None, :, 0, i], points[:, None, j] - tri[None, :, 0, j]
+    s, t = (dx * e2[:, j] - dy * e2[:, i]) / area, (dy * e1[:, i] - dx * e1[:, j]) / area
+    at = sign * (tri[:, 0, axis] + s * e1[:, axis] + t * e2[:, axis])
+    out = np.where((s >= 0) & (t >= 0) & (s + t <= 1), at, -np.inf).max(1, initial=-np.inf)
+    return np.where(np.isfinite(out), sign * out, np.nan)
+
+
+def _settle(mesh: Mesh, on: Sequence[Mesh], axis: int, sink: float) -> Mesh:
+    """Slid along ``axis``, toward its lower end, until the mesh meets what
+    is there, and ``sink`` further, for the give in it."""
+    tri, pts = _facing(mesh, axis, -1)
+    across = [(axis + 1) % 3, (axis + 2) % 3]
+    lo, hi = pts[:, across].min(0), pts[:, across].max(0)
+    gaps = []
+    for other in on:
+        t, q = _facing(other, axis, 1)
+        t = t[((t[:, :, across].max(1) >= lo) & (t[:, :, across].min(1) <= hi)).all(1)]
+        q = q[((q[:, across] >= lo) & (q[:, across] <= hi)).all(1)]
+        gaps += [pts[:, axis] - _reach(pts, t, axis, 1), _reach(q, tri, axis, -1) - q[:, axis]]
+    gap = np.concatenate(gaps)
+    gap = gap[np.isfinite(gap)]
+    if not len(gap):
+        raise ValueError("nothing there to rest on")
+    by = [0.0, 0.0, 0.0]
+    by[axis] = -float(gap.min()) - sink
+    return move(mesh, *by)
+
+
+def propped(mesh: Mesh, seat: Sequence[Mesh], back: Sequence[Mesh], sink: float = 0.006) -> Mesh:
+    """Set down on ``seat`` and leaned against ``back`` (which is behind it,
+    toward -Y), touching both."""
+    for _ in range(3):  # a crowned seat is lower toward the back, so by turns
+        mesh = _settle(_settle(mesh, seat, 2, sink), back, 1, sink)
+    return mesh
+
+
 def role(mesh: Mesh, index: int) -> Mesh:
     mesh.face_mat = [index] * len(mesh.faces)
     return mesh
@@ -557,7 +619,7 @@ def lounge_chair(size: Sequence[float], **_) -> Mesh:
     parts = []
     sx = w / 2 - 0.022
     zr = 0.29  # the seat's height under the cushion at the front
-    side = [(0.0, 0.42 * d, 0.0), (0.0, 0.36 * d, zr), (0.0, 0.32 * d, 0.525), (0.0, 0.26 * d, 0.560), (0.0, 0.05 * d, 0.558), (0.0, -0.26 * d, 0.535), (0.0, -0.33 * d, 0.495), (0.0, -0.36 * d, 0.30), (0.0, -0.47 * d, 0.0)]
+    side = [(0.0, 0.42 * d, 0.0), (0.0, 0.36 * d, zr), (0.0, 0.32 * d, 0.525), (0.0, 0.26 * d, 0.560), (0.0, 0.05 * d, 0.558), (0.0, -0.30 * d, 0.540), (0.0, -0.385 * d, 0.505), (0.0, -0.415 * d, 0.30), (0.0, -0.47 * d, 0.0)]
     # round the loop's corners off
     def smooth(pts: list[Vec3]) -> list[Vec3]:
         p = np.array(pts)
@@ -573,17 +635,24 @@ def lounge_chair(size: Sequence[float], **_) -> Mesh:
     for s in (1, -1):
         rad = [0.017 + 0.004 * math.sin(math.pi * i / (len(loop) - 1)) for i in range(len(loop))]
         parts.append(move(tube(loop, rad, 20, flat=1.25, square=2.6, up=(0.0, 1.0, 0.0)), x=s * sx))
-    for y, z in ((0.33 * d, zr - 0.035), (-0.33 * d, 0.235)):
-        parts.append(tube([(-sx, y, z), (sx, y, z)], 0.0165, 20))
-    parts.append(tube([(-sx, -0.355 * d, 0.47), (sx, -0.355 * d, 0.47)], 0.0145, 20))
+
+    def rail(z: float, front: bool, r: float) -> Mesh:
+        # across from loop to loop, at the height z of its front or rear leg
+        run = [p for p in loop if (p[1] > 0) == front]
+        run.sort(key=lambda p: p[2])
+        y = float(np.interp(z, [p[2] for p in run], [p[1] for p in run]))
+        return tube([(-sx, y, z), (sx, y, z)], r, 20)
+
+    under = [rail(zr - 0.035, True, 0.0165), rail(0.200, False, 0.0165)]
+    behind = rail(0.485, False, 0.0145)
+    parts += [*under, behind]
     sw = w - 0.11
-    seat = turn(move(cushion(sw, 0.66 * d + 0.03, 0.115, 0.018, channels=5, seed=3), z=0.0), 7.0, "x")
-    parts.append(role(move(seat, y=0.035 * d, z=0.232), 1))
-    back = cushion(sw, h - 0.28, 0.105, 0.018, channels=5, seed=5)
-    back = turn(back, 68.0, "x")  # its top toward the sitter
-    lo = min(p[2] for p in back.verts)
-    parts.append(role(move(back, y=-0.375 * d, z=0.285 - lo + (h - 0.28) * 0.0), 1))
-    # shift the back so its foot meets the seat
+    seat = turn(cushion(sw, 0.84 * d, 0.115, 0.018, channels=5, seed=3), 5.0, "x")  # its front edge up
+    seat = _settle(move(seat, y=-0.02 * d, z=1.0), under, 2, 0.004)
+    parts.append(role(seat, 1))
+    # the back stands on the seat and leans on the rail behind it
+    back = leaned(cushion(sw, h - 0.34, 0.095, 0.018, channels=5, seed=5), 20.0)
+    parts.append(role(propped(move(back, z=1.0), [seat], [behind]), 1))
     return merge(parts)
 
 
@@ -601,23 +670,23 @@ def sofa(size: Sequence[float], seats: int = 3, bend: float = 0.0, **_) -> Mesh:
     parts.append(role(move(base(w, d, 0.145, 0.03, (nx, 2, 1)), z=0.10), 0))
     cw = w / seats
     back_t = 0.17
+    seat, backs, loose = [], [], []
     for k in range(seats):
         x = -w / 2 + cw * (k + 0.5)
-        parts.append(role(move(cushion(cw - 0.012, d - back_t - 0.02, seat_h - 0.235, 0.022, seed=11 + k, div=(12, 10, 2)), x, back_t / 2 + 0.012, 0.237), 0))
-    parts.append(role(move(cushion(w, back_t, h - 0.24, 0.004, 0.06, seed=2, div=(max(10, nx), 3, 6)), y=-d / 2 + back_t / 2, z=0.238), 0))
+        seat.append(role(move(cushion(cw - 0.012, d - back_t - 0.02, seat_h - 0.235, 0.022, seed=11 + k, div=(12, 10, 2)), x, back_t / 2 + 0.012, 0.237), 0))
+    frame = role(move(cushion(w, back_t, h - 0.24, 0.004, 0.06, seed=2, div=(max(10, nx), 3, 6)), y=-d / 2 + back_t / 2, z=0.238), 0)
     for k in range(seats):
         x = -w / 2 + cw * (k + 0.5)
-        bc = cushion(cw - 0.03, h - seat_h + 0.03, 0.15, 0.03, seed=31 + k, div=(12, 8, 2))
-        bc = turn(bc, 78.0, "x")
-        lo, back = min(p[2] for p in bc.verts), min(p[1] for p in bc.verts)
-        parts.append(role(move(bc, x, -d / 2 + back_t - back - 0.012, seat_h + 0.012 - lo), 0))
+        bc = leaned(cushion(cw - 0.03, h - seat_h + 0.03, 0.15, 0.03, seed=31 + k, div=(12, 8, 2)), 12.0)
+        backs.append(role(propped(move(bc, x, z=1.0), seat, [frame]), 0))
     rng = random.Random(int(w * 100))
     where = [(-w / 2 + 0.30, 2, 0.46), (-w / 2 + 0.62, 3, 0.40), (w / 2 - 0.32, 2, 0.46)]
     for x, mat, s in where:
-        pl = turn(pillow(s, s, 0.16, seed=int(s * 100) + mat), 66.0 + rng.uniform(-3, 3), "x")
+        # each leans on the cushions behind it, and on a pillow already there
+        pl = leaned(pillow(s, s, 0.16, seed=int(s * 100) + mat), 24.0 + rng.uniform(-3, 3))
         pl = turn(pl, rng.uniform(-9, 9), "z")
-        lo, back = min(p[2] for p in pl.verts), min(p[1] for p in pl.verts)
-        parts.append(role(move(pl, x, -d / 2 + back_t + 0.13 - back, seat_h + 0.022 - lo), mat))
+        loose.append(role(propped(move(pl, x, z=1.0), seat, backs + loose, 0.012), mat))
+    parts += [*seat, frame, *backs, *loose]
     m = merge(parts)
     return bent(m, bend, d) if bend else m
 
@@ -769,9 +838,11 @@ def bed(size: Sequence[float], seed: int = 0, **_) -> Mesh:
         rho = bow - face
         return rho * math.sin(x / bow), -l / 2 - 0.115 + bow - rho * math.cos(x / bow) - 0.10 * (up + hh / 2) / hh, deck_z + hh / 2 + up
 
-    parts.append(board.transformed(stand).oriented_outward())
+    head = board.transformed(stand).oriented_outward()
+    parts.append(head)
     zm = deck_z + deck_t
     parts.append(role(move(rbox(w, l, 0.24, 0.07, 4, (6, 8, 1)), z=zm), 1))
+    linen = [parts[-1]]
     zt = zm + 0.24
     # the cover: over the mattress from below the pillows to the foot, and
     # down the sides, with the slackness of linen
@@ -789,18 +860,25 @@ def bed(size: Sequence[float], seed: int = 0, **_) -> Mesh:
 
     parts.append(role(move(rbox(w + 0.075, cl, 0.245, 0.055, 4, (30, 28, 3), slack), 0.0, y0, zt - 0.205), 2))
     # the turned-back fold of the sheet
+    linen.append(parts[-1])
     fold = lambda p: np.column_stack([p[:, 0], p[:, 1], p[:, 2] + wrinkle(p, 0.006, 0.18, 73 + seed)])  # noqa: E731
     parts.append(role(move(rbox(w + 0.085, 0.24, 0.235, 0.05, 4, (24, 5, 2), fold), 0.0, y0 - cl / 2 + 0.08, zt - 0.182), 1))
+    linen.append(parts[-1])
+    # pillows: a pair propped on the headboard, a pair on those, and a small
+    # one in front, each standing on the bed and leaning on what is behind it
     n = 2 if w > 1.3 else 1
     pw = min(0.70, w / n - 0.04)
+    first, second = [], []
     for k in range(n):
         x = (k - (n - 1) / 2) * (w / n)
-        a = turn(pillow(pw, 0.46, 0.19, seed=80 + k), 52.0, "x")
-        parts.append(role(move(a, x, -l / 2 + 0.17, zt + 0.205), 1))
-        b = turn(turn(pillow(pw * 0.94, 0.44, 0.18, seed=84 + k), 38.0, "x"), 3.0 - 6.0 * k, "z")
-        parts.append(role(move(b, x, -l / 2 + 0.36, zt + 0.165), 2))
-    c = turn(pillow(0.52, 0.32, 0.14, seed=88), 44.0, "x")
-    parts.append(role(move(c, 0.0, -l / 2 + 0.56, zt + 0.135), 4))
+        a = move(leaned(pillow(pw, 0.46, 0.19, seed=80 + k), 22.0), x, z=2.0)
+        first.append(role(propped(a, linen, [head], 0.012), 1))
+    for k in range(n):
+        x = (k - (n - 1) / 2) * (w / n)
+        b = move(turn(leaned(pillow(pw * 0.94, 0.44, 0.18, seed=84 + k), 32.0), 3.0 - 6.0 * k, "z"), x, z=2.0)
+        second.append(role(propped(b, linen, first, 0.012), 2))
+    c = move(leaned(pillow(0.52, 0.32, 0.14, seed=88), 38.0), z=2.0)
+    parts += [*first, *second, role(propped(c, linen, second, 0.012), 4)]
     # the throw, over the foot and down both sides
     half = w / 2 + 0.058
     top = zt + 0.052

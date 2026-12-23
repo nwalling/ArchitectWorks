@@ -276,3 +276,62 @@ def test_the_piano_keeps_its_strings_inside_its_case():
     assert all(case.contains(Point(mesh.verts[v][:2])) for v in strings)
     ys = [mesh.verts[v][1] for v in strings]
     assert max(ys) - min(ys) > 0.8  # and they run the length of it
+
+
+def _parts(mesh):
+    """A piece taken apart again into its cushions, rails and boards."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    a, b = zip(*((f[i - 1], f[i]) for f in mesh.faces for i in range(len(f))))
+    n = len(mesh.verts)
+    count, label = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(n, n)), directed=False)
+    out = []
+    for k in range(count):
+        faces = [(f, m) for f, m in zip(mesh.faces, mesh.face_mat) if label[f[0]] == k]
+        ids = np.flatnonzero(label == k)
+        new = {int(i): j for j, i in enumerate(ids)}
+        part = g.Mesh([mesh.verts[i] for i in ids], [tuple(new[i] for i in f) for f, _ in faces])
+        out.append((faces[0][1], part))
+    return out
+
+
+def _recline(part):
+    """How far a cushion's top lies behind its foot, in degrees from upright.
+    Its own flat faces give its slope; the sitter is toward +Y."""
+    p = np.array(part.verts)
+    p = p - p.mean(0)
+    _, _, axes = np.linalg.svd(p, full_matrices=False)
+    n = axes[2] if axes[2][1] > 0 else -axes[2]  # through the thin of it, toward the sitter
+    return math.degrees(math.asin(max(-1.0, min(1.0, n[2]))))
+
+
+LEANING = {  # what each piece props up behind a sitter, by role, and how many
+    "lounge_chair": ({"leather"}, 1),
+    "sofa": ({"cloth", "pillow", "accent"}, 6),
+    "bed": ({"sheet", "cover", "accent"}, 5),
+}
+
+
+@pytest.mark.parametrize("form,size,options", [(f, None, {}) for f in LEANING] + [("bed", (1.0, 2.0, 0.86), {})])
+def test_cushions_and_pillows_lean_back_from_the_sitter(form, size, options):
+    roles = pieces.PIECES[form][1]
+    names, count = LEANING[form]
+    if size:
+        count = 3  # a single bed: two pillows and the small one
+    propped = [p for m, p in _parts(pieces.make(form, size, **options)) if roles[m] in names and np.ptp(np.array(p.verts)[:, 0]) < 1.0]
+    propped = [p for p in propped if 2 < abs(_recline(p)) < 60]  # not the seats, nor the sofa's own upright back
+    assert len(propped) == count
+    for p in propped:
+        assert 8 < _recline(p) < 50
+
+
+def test_the_lounge_chair_carries_its_back_in_front_of_the_rail():
+    parts = _parts(pieces.make("lounge_chair"))
+    back = max((np.array(p.verts) for m, p in parts if m == 1), key=lambda v: v[:, 2].max())
+    rails = [np.array(p.verts) for m, p in parts if m == 0 and np.ptp(np.array(p.verts)[:, 2]) < 0.06]
+    rail = max(rails, key=lambda v: v[:, 2].mean())
+    y, z = rail[:, 1].mean(), rail[:, 2].mean()
+    level = back[np.abs(back[:, 2] - z) < 0.03]
+    assert y < level[:, 1].min() + 0.01  # the sitter's side of the rail
+    assert level[:, 1].min() - rail[:, 1].max() < 0.02  # and resting on it
